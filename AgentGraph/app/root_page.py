@@ -152,7 +152,7 @@ _TEMPLATE_PATH = Path(__file__).with_name("templates") / "root.html"
 SEO_COPY = {
     "en": {
         "title": "Veynod — Shared Blackboard & MCP Control Plane for AI Agent Teams",
-        "description": "Shared blackboard and MCP control plane for AI agent teams. Connect Claude Code, Cursor and Codex with versioned memory, task leases and human approval.",
+        "description": "Veynod is the official shared blackboard and MCP control plane for AI agent teams. Connect Claude Code, Cursor or Codex with one command: npx veynod.",
         "faq_title": "FAQ",
         "faqs": [
             (

@@ -1,0 +1,22 @@
+{
+  "site": "https://veynod.com",
+  "items": [
+    {
+      "keyword": "veynod",
+      "targetPath": "/",
+      "changedAt": "2026-12-01",
+      "status": "observing",
+      "nextReviewDate": "2026-12-08",
+      "change": "Update SEO_COPY[\"en\"][\"description\"] in AgentGraph/app/root_page.py (feeds meta description, og:description, and SoftwareApplication.description). From: \"Shared blackboard and MCP control plane for AI agent teams. Connect Claude Code, Cursor and Codex with versioned memory, task leases and human approval.\" To: \"Veynod is the official shared blackboard and MCP control plane for AI agent teams. Connect Claude Code, Cursor or Codex with one command: npx veynod.\" Do not change title, H1, visible intro, or zh copy.",
+      "reason": "Rule 4: priority-1 brand term still rank null with 0 query impressions. English snippet did not lead with the brand or the official start command, unlike the zh description and the GitHub/npm listings that currently compete for the same name.",
+      "baseline": {
+        "windowStart": "2026-11-01",
+        "windowEnd": "2026-11-28",
+        "dataState": "final",
+        "rank": null,
+        "impressions": 0,
+        "clicks": 0
+      }
+    }
+  ]
+}
