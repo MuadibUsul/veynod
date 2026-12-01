@@ -205,6 +205,7 @@ export function HostsPanel({
           </span>
         )}
       </div>
+      <div className="hosts-grid">
       {computers.map((computer) => {
         const left = quotaLeft(computer);
         const runtimes = computer.runtimes.filter((runtime) => runtime.available).map((runtime) => runtimeName(runtime.id));
@@ -324,6 +325,7 @@ export function HostsPanel({
           </div>
         );
       })}
+      </div>
       {connecting && (
         <SubscriptionConnect request={request} hostId={connecting.computer_id} computerName={connecting.name}
           logins={connecting.logins ?? []} signedIn={connecting.signed_in ?? []}
