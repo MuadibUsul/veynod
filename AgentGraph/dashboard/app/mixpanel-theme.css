@@ -405,3 +405,32 @@ pre code {
   background: var(--ds-accent-soft);
   color: var(--ds-accent);
 }
+
+/* Unify all legacy cyan #00C2FF dots, status bars, and accents to Mixpanel violet #7856FF */
+.lamp.cyan {
+  background: #7856ff;
+}
+
+.st-review {
+  --st: #7856ff;
+}
+
+.live-pill.on {
+  color: #7856ff;
+  border-color: rgba(120, 86, 255, 0.26);
+  background: #f4f3ff;
+}
+
+.finder-tag-dot.cyan {
+  background: #7856ff;
+  box-shadow: 0 0 0 2px rgba(120, 86, 255, 0.16);
+}
+
+.growth-bar i {
+  background: linear-gradient(90deg, #7856ff, #c856ff);
+}
+
+.upgrade-list li::before {
+  color: #7856ff;
+}
+

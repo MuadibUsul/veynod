@@ -702,8 +702,8 @@ async def web_manifest() -> JSONResponse:
             "description": "Shared blackboard and MCP control plane for AI agent teams.",
             "start_url": "/",
             "display": "standalone",
-            "background_color": "#0b0f14",
-            "theme_color": "#0b0f14",
+            "background_color": "#fafafa",
+            "theme_color": "#7856ff",
             "icons": [
                 {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
                 {"src": "/dashboard/icon.png", "sizes": "512x512", "type": "image/png"},
@@ -725,11 +725,14 @@ _NOT_FOUND_HTML = (
     '<meta name="robots" content="noindex"><title>{title} · Veynod</title>'
     '<link rel="icon" href="/favicon.ico" sizes="48x48">'
     "<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;"
-    "background:#0b0f14;color:#f2f4f7;font:16px/1.6 Inter,system-ui,-apple-system,"
+    "background:radial-gradient(60% 40% at 50% 0%,rgba(120,86,255,.12),transparent 70%),#fafafa;"
+    'color:#1f2023;font:16px/1.6 Inter,system-ui,-apple-system,'
     '"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}}'
-    "main{{max-width:28rem;padding:24px;text-align:center}}"
-    "h1{{font-size:28px;font-weight:500;margin:0 0 8px}}p{{color:#8b94a3;margin:0 0 24px}}"
-    "a{{color:#f2f4f7;margin:0 10px}}</style></head><body><main><h1>{title}</h1>"
+    "main{{max-width:28rem;padding:32px;text-align:center;background:#fff;"
+    "border:1px solid #eaeaea;border-radius:16px}}"
+    "h1{{font-size:28px;font-weight:600;margin:0 0 8px}}p{{color:rgba(0,0,0,.64);margin:0 0 24px}}"
+    "a{{color:#7856ff;font-weight:500;margin:0 10px;text-decoration:none}}"
+    "a:hover{{text-decoration:underline}}</style></head><body><main><h1>{title}</h1>"
     '<p>{body}</p><nav><a href="{home}">{home_label}</a><a href="{docs}">{docs_label}</a>'
     "</nav></main></body></html>"
 )
