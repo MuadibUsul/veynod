@@ -88,3 +88,60 @@ def test_uvicorn_keepalive_exceeds_caddy_keepalive() -> None:
     assert uv_match is not None, "Dockerfile.api must set --timeout-keep-alive"
     assert caddy_match is not None, "Caddyfile must set upstream keepalive"
     assert int(uv_match.group(1)) > int(caddy_match.group(1))
+
+
+def test_filesystem_routes_and_zip_archive_semantics() -> None:
+    """Server-backed virtual filesystem routes, path sanitizer, Unicode support, and zip packing."""
+    import io
+    import zipfile
+
+    from app.api.fs_routes import admin_router as fs_admin_router
+    from app.api.fs_routes import router as fs_router
+    from app.errors import ApiError
+    from app.main import _CSP
+    from app.services import filesystem
+
+    assert "frame-src 'self' blob:" in _CSP
+    assert "media-src 'self' data: blob:" in _CSP
+
+    fs_paths = {
+        (m, getattr(r, "path_format", getattr(r, "path", "")))
+        for r in fs_router.routes
+        for m in getattr(r, "methods", set())
+    }
+    for method, route_path in [
+        ("GET", "/v1/fs/state"),
+        ("POST", "/v1/fs/mkdir"),
+        ("POST", "/v1/fs/move"),
+        ("POST", "/v1/fs/copy"),
+        ("POST", "/v1/fs/trash"),
+        ("POST", "/v1/fs/restore"),
+        ("POST", "/v1/fs/empty-trash"),
+        ("POST", "/v1/fs/tag"),
+        ("POST", "/v1/fs/zip"),
+    ]:
+        assert (method, route_path) in fs_paths
+
+    admin_fs_paths = {
+        (m, getattr(r, "path_format", getattr(r, "path", "")))
+        for r in fs_admin_router.routes
+        for m in getattr(r, "methods", set())
+    }
+    assert ("POST", "/v1/admin/workspaces/{workspace_id}/fs/move") in admin_fs_paths
+    assert ("POST", "/v1/admin/workspaces/{workspace_id}/fs/zip") in admin_fs_paths
+
+    assert filesystem.clean_fs_path("/default/产品设计/原型 v2/") == "default/产品设计/原型 v2"
+    with pytest.raises(ApiError):
+        filesystem.clean_fs_path("default/../secret")
+
+    canon_ok, key = filesystem._is_canonical_doc_path("default/specs/v2/auth.md")
+    assert canon_ok is True and key == "specs/v2/auth"
+    canon_zh, _ = filesystem._is_canonical_doc_path("default/产品设计/需求文档.md")
+    assert canon_zh is False
+
+    raw_zip = filesystem._pack_zip_bytes(
+        [("specs/auth.md", b"# Auth\n"), ("specs/auth.md", b"# Auth Copy\n")]
+    )
+    with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
+        assert sorted(zf.namelist()) == ["specs/auth (2).md", "specs/auth.md"]
+

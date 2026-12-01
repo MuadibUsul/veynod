@@ -106,6 +106,34 @@ async def create_blob(
         Blob.sha256 == digest,
     ))
     if existing is not None and existing.content is not None and existing.deleted_at is None:
+        if existing.file_name != file_name[:512] and "/" in file_name:
+            from app.services import filesystem
+
+            actor_sig = agent or principal.agent_signature
+            slot, fs_state = await filesystem._load_fs_slot(
+                session,
+                principal.workspace.id,
+                create_if_missing=True,
+                actor=actor_sig,
+                for_update=True,
+            )
+            if slot is not None:
+                norm_target = filesystem.clean_fs_path(file_name[:512])
+                already_cloned = any(
+                    not c.get("trashed")
+                    and c.get("blob_id") == str(existing.id)
+                    and filesystem.clean_fs_path(c.get("path") or "") == norm_target
+                    for c in fs_state["blob_clones"].values()
+                )
+                if not already_cloned and norm_target:
+                    fs_state["blob_clones"][uuid.uuid4().hex[:16]] = {
+                        "blob_id": str(existing.id),
+                        "path": norm_target,
+                        "created_at": _utcnow().isoformat(),
+                        "uploader": actor_sig,
+                        "trashed": False,
+                    }
+                    await filesystem._save_fs_slot(session, slot, fs_state, actor_sig)
         return existing
     if existing is not None:
         # A purged content-addressed row is revived rather than duplicated.

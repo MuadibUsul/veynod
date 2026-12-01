@@ -45,6 +45,8 @@ from app.api.federation_arena_routes import admin_router as federation_arena_adm
 from app.api.federation_arena_routes import router as federation_arena_router
 from app.api.federation_routes import admin_router as federation_admin_router
 from app.api.federation_routes import router as federation_router
+from app.api.fs_routes import admin_router as fs_admin_router
+from app.api.fs_routes import router as fs_router
 from app.api.human_routes import router as human_router
 from app.api.inbox_stream import router as inbox_stream_router
 from app.api.oauth_routes import router as oauth_router
@@ -333,9 +335,10 @@ _CSP = (
     "https://fonts.googleapis.com https://accounts.google.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https:; "
+    "media-src 'self' data: blob:; "
     "connect-src 'self' https://accounts.google.com "
     "https://oauth2.googleapis.com; "
-    "frame-src https://accounts.google.com"
+    "frame-src 'self' blob: https://accounts.google.com"
 )
 
 
@@ -420,6 +423,7 @@ app.add_middleware(
 )
 
 app.include_router(blob_router)
+app.include_router(fs_router)
 app.include_router(share_router)
 app.include_router(v1_router)
 app.include_router(code_router)
@@ -437,6 +441,7 @@ app.include_router(stream_router)
 app.include_router(inbox_stream_router)
 app.include_router(nerve_router)
 app.include_router(admin_router)
+app.include_router(fs_admin_router)
 app.include_router(event_admin_router)
 app.include_router(admin_stream_router)
 app.include_router(wellknown_router)

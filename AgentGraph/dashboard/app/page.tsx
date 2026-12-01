@@ -101,6 +101,9 @@ function sessionPath(path: string, workspaceId: string, method: string): string 
   if (rest === "/blobs" || rest.startsWith("/blobs/") || rest.startsWith("/blobs?")) {
     return `/v1${rest}`;
   }
+  if (rest.startsWith("/fs/")) {
+    return `/v1${rest}`;
+  }
   if (rest.startsWith("/blackboard")) return `/v1/human${rest}`;
   if (rest === "/agents") return "/v1/agents?limit=200";
   if (rest.startsWith("/document-parts")) return `/v1/human${rest}`;
