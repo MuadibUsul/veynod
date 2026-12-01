@@ -496,7 +496,7 @@ async def event_dispatch_loop() -> None:
         except Exception:  # noqa: BLE001 - the loop must survive
             logger.exception("event dispatch loop failed")
         base = max(0.5, settings.event_dispatch_interval_seconds)
-        await asyncio.sleep(base if busy else max(2.5, base))
+        await asyncio.sleep(base if busy else max(5.0, base))
 
 
 __all__ = [

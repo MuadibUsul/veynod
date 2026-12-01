@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { I18nProvider } from "./i18n";
 import "./design-tokens.css";
 import "./globals.css";
@@ -24,16 +25,12 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Geist+Mono:wght@400;500&family=Poppins:wght@700&display=swap"
-        />
-      </head>
+      <head />
       <body>
         <I18nProvider>{children}</I18nProvider>
+        <Script id="veynod-async-fonts" strategy="lazyOnload">
+          {`(function(){try{var l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Geist+Mono:wght@400;500&family=Poppins:wght@700&display=swap';document.head.appendChild(l);}catch(e){}})();`}
+        </Script>
       </body>
     </html>
   );

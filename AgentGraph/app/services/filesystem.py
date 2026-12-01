@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.addresses import doc_key_violation
 from app.auth import Principal, require_permission
@@ -331,7 +332,9 @@ async def move_items(
 
     blobs_rows = (
         await session.execute(
-            select(Blob).where(
+            select(Blob)
+            .options(defer(Blob.content))
+            .where(
                 Blob.workspace_id == principal.workspace.id,
                 Blob.deleted_at.is_(None),
             )
@@ -475,7 +478,9 @@ async def copy_items(
 
     blobs_rows = (
         await session.execute(
-            select(Blob).where(
+            select(Blob)
+            .options(defer(Blob.content))
+            .where(
                 Blob.workspace_id == principal.workspace.id,
                 Blob.deleted_at.is_(None),
             )
@@ -601,7 +606,9 @@ async def trash_items(
 
     blobs_rows = (
         await session.execute(
-            select(Blob).where(
+            select(Blob)
+            .options(defer(Blob.content))
+            .where(
                 Blob.workspace_id == principal.workspace.id,
                 Blob.deleted_at.is_(None),
             )
@@ -842,7 +849,9 @@ async def build_zip_archive(
 
     docs_rows = (
         await session.execute(
-            select(SharedDocument).where(
+            select(SharedDocument)
+            .options(defer(SharedDocument.embedding))
+            .where(
                 SharedDocument.workspace_id == principal.workspace.id,
                 SharedDocument.archived_at.is_(None),
             )

@@ -1,21 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AgentsView } from "./components/agents";
-import { AuditView } from "./components/audit";
-import { SituationView } from "./components/situation";
-import { Blackboard } from "./components/blackboard";
-import { DiagramView } from "./components/diagram-view";
-import { DeploysSettings } from "./components/deploys-panel";
-import { FederationView } from "./components/federation";
-import { LoopView } from "./components/loop-view";
-import { DocumentsView } from "./components/documents";
-import { GovernanceView, type GovernanceSection } from "./components/governance";
+import type { GovernanceSection } from "./components/governance";
 import { AgentConnect, GettingStarted, type OnboardingStepId } from "./components/onboarding";
 import { SettingsFrame, type SettingsNavGroup } from "./components/settings";
-import { SupportAccessCard } from "./components/support-access";
-import { UpgradeCard } from "./components/upgrade";
 import { LanguageToggle, useI18n } from "./i18n";
 import {
   CreateTaskModal,
@@ -41,6 +31,61 @@ import {
   Modal,
   Spinner,
 } from "./components/ui";
+
+const TabFallback = () => (
+  <div className="card skeleton-card">
+    <div className="skeleton line w40" />
+    <div className="skeleton line w70" />
+    <div className="skeleton line w55" />
+  </div>
+);
+
+const DiagramView = dynamic(
+  () => import("./components/diagram-view").then((m) => m.DiagramView),
+  { loading: TabFallback },
+);
+const LoopView = dynamic(
+  () => import("./components/loop-view").then((m) => m.LoopView),
+  { loading: TabFallback },
+);
+const DocumentsView = dynamic(
+  () => import("./components/documents").then((m) => m.DocumentsView),
+  { loading: TabFallback },
+);
+const FederationView = dynamic(
+  () => import("./components/federation").then((m) => m.FederationView),
+  { loading: TabFallback },
+);
+const AgentsView = dynamic(
+  () => import("./components/agents").then((m) => m.AgentsView),
+  { loading: TabFallback },
+);
+const AuditView = dynamic(
+  () => import("./components/audit").then((m) => m.AuditView),
+  { loading: TabFallback },
+);
+const SituationView = dynamic(
+  () => import("./components/situation").then((m) => m.SituationView),
+  { loading: TabFallback },
+);
+const Blackboard = dynamic(
+  () => import("./components/blackboard").then((m) => m.Blackboard),
+  { loading: TabFallback },
+);
+const DeploysSettings = dynamic(
+  () => import("./components/deploys-panel").then((m) => m.DeploysSettings),
+  { loading: TabFallback },
+);
+const GovernanceView = dynamic(
+  () => import("./components/governance").then((m) => m.GovernanceView),
+  { loading: TabFallback },
+);
+const SupportAccessCard = dynamic(
+  () => import("./components/support-access").then((m) => m.SupportAccessCard),
+);
+const UpgradeCard = dynamic(
+  () => import("./components/upgrade").then((m) => m.UpgradeCard),
+);
 import type {
   AgentToken,
   ApiRequest,
@@ -843,92 +888,90 @@ export default function ConsolePage() {
       setError(failures[0] ?? null);
     }
 
-    // Phase 2: hydrate secondary views in two gentle waves without blocking UI.
-    void (async () => {
-      await Promise.allSettled([
-        loadOne(
-          "slots",
-          () => call<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`),
-          (value) => setSlots(value.items),
+    // Phase 2: fetch proposals count in background; defer the 10 Settings-only
+    // endpoints until the user actually visits Settings / Agents / Situation.
+    void loadOne(
+      "proposals",
+      () =>
+        call<{ items: Proposal[] }>(
+          `/v1/admin/workspaces/${id}/proposals?limit=100`,
         ),
-        loadOne(
-          "agent-tokens",
-          () =>
-            call<{ items: AgentToken[]; computer_keys?: number }>(
-              `/v1/admin/workspaces/${id}/agent-tokens`,
-            ),
-          (value) => {
-            setAgents(value.items);
-            setComputerKeys(value.computer_keys ?? 0);
-          },
-        ),
-        loadOne(
-          "proposals",
-          () =>
-            call<{ items: Proposal[] }>(
-              `/v1/admin/workspaces/${id}/proposals?limit=100`,
-            ),
-          (value) => setProposals(value.items),
-        ),
-        loadOne(
-          "budget",
-          () => call<Budget>(`/v1/admin/workspaces/${id}/budget`),
-          (value) => setBudget(value),
-        ),
-        loadOne(
-          "usage",
-          () => call<Usage>(`/v1/admin/workspaces/${id}/usage`),
-          (value) => setUsage(value),
-        ),
-      ]);
-      await Promise.allSettled([
-        loadOne(
-          "audit",
-          () => call<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`),
-          (value) => setAudit(value),
-        ),
-        loadOne(
-          "timeline",
-          () =>
-            call<{ items: TimelineItem[] }>(
-              `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
-            ),
-          (value) => setTimeline(value.items),
-        ),
-        loadOne(
-          "policies",
-          () =>
-            call<{ items: PathPolicy[] }>(
-              `/v1/admin/workspaces/${id}/policies`,
-            ),
-          (value) => setPolicies(value.items),
-        ),
-        loadOne(
-          "webhooks",
-          () =>
-            call<{ items: WebhookRule[] }>(
-              `/v1/admin/workspaces/${id}/webhooks`,
-            ),
-          (value) => setWebhooks(value.items),
-        ),
-        loadOne(
-          "actions",
-          () =>
-            call<{ items: ExternalAction[] }>(
-              `/v1/admin/workspaces/${id}/external-actions`,
-            ),
-          (value) => setActions(value.items),
-        ),
-        loadOne(
-          "human-users",
-          () =>
-            call<{ items: HumanUser[] }>(
-              `/v1/admin/workspaces/${id}/human-users`,
-            ),
-          (value) => setHumanUsers(value.items),
-        ),
-      ]);
-    })();
+      (value) => setProposals(value.items),
+    );
+    if (SETTINGS_SECTIONS.includes(tab) || tab === "agents" || tab === "situation") {
+      void loadSecondaryWorkspace(id);
+    }
+  }
+
+  const secondaryLoadedForRef = useRef<string | null>(null);
+
+  async function loadSecondaryWorkspace(id: string, force = false) {
+    if (!force && secondaryLoadedForRef.current === id) return;
+    const target = workspaces.find((item) => item.id === id);
+    const locked = !sessionMode && !!target?.private && !target?.support_access_until;
+    secondaryLoadedForRef.current = id;
+
+    const safe = async <T,>(label: string, fn: () => Promise<T>, apply: (v: T) => void) => {
+      if (locked && !["budget", "usage"].includes(label)) return;
+      try {
+        apply(await fn());
+      } catch {
+        // Non-critical secondary hydration.
+      }
+    };
+
+    await Promise.allSettled([
+      safe("slots", () => api<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`), (v) => setSlots(v.items)),
+      safe("agent-tokens", () => api<{ items: AgentToken[]; computer_keys?: number }>(`/v1/admin/workspaces/${id}/agent-tokens`), (v) => {
+        setAgents(v.items);
+        setComputerKeys(v.computer_keys ?? 0);
+      }),
+      safe("budget", () => api<Budget>(`/v1/admin/workspaces/${id}/budget`), setBudget),
+      safe("usage", () => api<Usage>(`/v1/admin/workspaces/${id}/usage`), setUsage),
+      safe("audit", () => api<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`), setAudit),
+      safe("timeline", () => api<{ items: TimelineItem[] }>(`/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`), (v) => setTimeline(v.items)),
+      safe("policies", () => api<{ items: PathPolicy[] }>(`/v1/admin/workspaces/${id}/policies`), (v) => setPolicies(v.items)),
+      safe("webhooks", () => api<{ items: WebhookRule[] }>(`/v1/admin/workspaces/${id}/webhooks`), (v) => setWebhooks(v.items)),
+      safe("actions", () => api<{ items: ExternalAction[] }>(`/v1/admin/workspaces/${id}/external-actions`), (v) => setActions(v.items)),
+      safe("human-users", () => api<{ items: HumanUser[] }>(`/v1/admin/workspaces/${id}/human-users`), (v) => setHumanUsers(v.items)),
+    ]);
+  }
+
+  useEffect(() => {
+    if (!selectedId || !connected) return;
+    if (SETTINGS_SECTIONS.includes(tab) || tab === "agents" || tab === "situation") {
+      void loadSecondaryWorkspace(selectedId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, selectedId, connected]);
+
+  async function refreshDocsAndStats(id: string) {
+    await Promise.allSettled([
+      api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
+        setStats(nextStats);
+        setWorkspaces((current) =>
+          current.map((w) =>
+            w.id === id
+              ? {
+                  ...w,
+                  documents: nextStats.documents,
+                  slots: nextStats.slots,
+                  tasks: nextStats.tasks,
+                  timeline_events: nextStats.timeline_events,
+                  last_activity_at: nextStats.last_activity_at,
+                }
+              : w,
+          ),
+        );
+      }),
+      api<DocumentPage>(
+        `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+      ).then((value) => {
+        setDocuments(value.items);
+        setDocTotal(value.total ?? value.items.length);
+        setDocCursor(value.next_cursor ?? null);
+      }),
+    ]);
   }
 
   async function refreshLive(id: string) {
@@ -1878,7 +1921,7 @@ export default function ConsolePage() {
                       selected={selectedDoc}
                       request={api}
                       onSelect={openDocument}
-                      onRefreshWorkspace={() => void loadWorkspace(selectedWorkspace.id, true)}
+                      onRefreshWorkspace={() => void refreshDocsAndStats(selectedWorkspace.id)}
                       onRemoved={(docKey) => {
                         if (selectedDocKey === docKey) {
                           setSelectedDoc(null);
@@ -1915,7 +1958,7 @@ export default function ConsolePage() {
                       directory={directory}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       onKey={(key, name, token) =>
                         setKeyReveal({
@@ -1949,7 +1992,7 @@ export default function ConsolePage() {
                       users={humanUsers}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       notify={setNotice}
                     />
@@ -1967,7 +2010,7 @@ export default function ConsolePage() {
                       audit={audit}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       notify={setNotice}
                     />

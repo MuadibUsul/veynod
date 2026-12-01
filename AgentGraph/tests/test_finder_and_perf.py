@@ -145,3 +145,46 @@ def test_filesystem_routes_and_zip_archive_semantics() -> None:
     with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
         assert sorted(zf.namelist()) == ["specs/auth (2).md", "specs/auth.md"]
 
+
+@pytest.mark.asyncio
+async def test_ws_nerve_catches_revoked_token_api_error_and_sends_4001(monkeypatch) -> None:
+    """Revoked tokens raise ApiError in resolve_principal; ws_nerve must still close with 4001."""
+    from app.api import ws_nerve_routes
+    from app.errors import ApiError
+
+    async def fake_resolve(*_args, **_kwargs):
+        raise ApiError(401, "token_revoked", "this token was revoked")
+
+    monkeypatch.setattr(ws_nerve_routes, "resolve_principal", fake_resolve)
+    events: list[tuple[str, int | None]] = []
+
+    class RevokedWS:
+        headers = {"authorization": "Bearer agt_revoked_test_token"}
+
+        async def accept(self) -> None:
+            events.append(("accept", None))
+
+        async def close(self, code: int = 1000, reason: str = "") -> None:
+            events.append(("close", code))
+
+    await ws_nerve_routes.ws_nerve(RevokedWS())  # type: ignore[arg-type]
+    assert events == [("accept", None), ("close", 4001)]
+
+
+def test_list_blobs_and_documents_defer_heavy_columns() -> None:
+    """Listing blobs and documents must defer LargeBinary/Text/Vector columns."""
+    import inspect
+
+    from app.services import blobs, documents
+
+    blob_src = inspect.getsource(blobs.list_blobs)
+    assert "defer(Blob.content)" in blob_src
+
+    doc_src = inspect.getsource(documents.list_documents)
+    census_src = inspect.getsource(documents._census_page)
+    assert "defer(SharedDocument.content)" in doc_src
+    assert "defer(SharedDocument.embedding)" in doc_src
+    assert "defer(SharedDocument.content)" in census_src
+    assert "defer(SharedDocument.embedding)" in census_src
+
+

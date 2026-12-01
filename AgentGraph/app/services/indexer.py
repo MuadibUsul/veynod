@@ -263,6 +263,16 @@ async def process_jobs(limit: int | None = None) -> int:
 
     done = 0
     async with async_session_factory() as session:
+        has_due = await session.scalar(
+            select(DocumentIndex.document_id)
+            .where(
+                DocumentIndex.state.in_(("pending", "deferred")),
+                DocumentIndex.next_attempt_at <= _now(),
+            )
+            .limit(1)
+        )
+        if has_due is None:
+            return 0
         # Fair across shards (AG-EV-02 point 6): the oldest job of every
         # (workspace, namespace) first, then the second of each, and so on.
         rank = func.row_number().over(
@@ -432,11 +442,13 @@ async def retry_failed(session: AsyncSession, workspace_id, document_id) -> None
 
 async def index_worker_loop() -> None:
     while True:
+        done = 0
         try:
             if settings.index_worker_enabled:
-                await process_jobs()
+                done = await process_jobs()
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - background resilience
             logger.exception("index worker iteration failed")
-        await asyncio.sleep(settings.index_worker_interval_seconds)
+        base = settings.index_worker_interval_seconds
+        await asyncio.sleep(base if done > 0 else max(4.0, base))

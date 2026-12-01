@@ -964,15 +964,22 @@ async def code_projection_event_loop() -> None:
 
 async def code_projection_loop() -> None:
     while True:
+        synced = 0
         try:
             stats = await project_code_runs_once()
-            if stats["synced"] or stats["errors"]:
+            synced = int(stats.get("synced") or 0)
+            if synced or stats["errors"]:
                 logger.info("code projection: %s", stats)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - the loop must survive
             logger.exception("code projection loop failed")
-        await asyncio.sleep(max(5, settings.code_projection_interval_seconds))
+        idle_floor = 60 if settings.event_dispatch_enabled else 15
+        await asyncio.sleep(
+            max(5, settings.code_projection_interval_seconds)
+            if synced
+            else max(idle_floor, settings.code_projection_interval_seconds)
+        )
 
 
 __all__ = [
