@@ -1,0 +1,330 @@
+/*
+ * Mixpanel-inspired light editorial console theme.
+ * Loaded last in layout.tsx so the console matches veynod.com:
+ * #fafafa canvas, #ffffff cards, 1px #eaeaea hairlines, #1f2023 ink,
+ * #7856ff brand violet, and pill primary/secondary controls.
+ */
+
+:root {
+  color-scheme: light;
+
+  --ds-primitive-slate-1: #fafafa;
+  --ds-primitive-slate-2: #ffffff;
+  --ds-primitive-slate-3: #f5f5f7;
+  --ds-primitive-slate-4: #efefef;
+  --ds-primitive-slate-5: #e6e7ec;
+  --ds-primitive-slate-6: #dcdde4;
+  --ds-primitive-slate-7: #cfd1da;
+  --ds-primitive-slate-8: #b8bcc8;
+  --ds-primitive-slate-11: #5a5d66;
+  --ds-primitive-slate-12: #1f2023;
+
+  --ds-primitive-indigo-8: #7856ff;
+  --ds-primitive-indigo-9: #1f2023;
+  --ds-primitive-indigo-10: #32343a;
+  --ds-primitive-indigo-11: #7856ff;
+  --ds-primitive-indigo-12: #4f44e0;
+  --ds-primitive-violet-9: #7856ff;
+  --ds-primitive-violet-11: #6242eb;
+  --ds-primitive-blue-9: #7856ff;
+  --ds-primitive-blue-11: #6242eb;
+  --ds-primitive-amber-9: #d97706;
+  --ds-primitive-amber-11: #b45309;
+  --ds-primitive-ruby-9: #e11d48;
+  --ds-primitive-ruby-11: #be123c;
+  --ds-primitive-jade-9: #16a34a;
+  --ds-primitive-jade-11: #15803d;
+
+  --ds-surface-page: #fafafa;
+  --ds-surface-page-deep: #f3f4f6;
+  --ds-surface-subtle: #ffffff;
+  --ds-surface-panel: #ffffff;
+  --ds-surface-raised: #ffffff;
+  --ds-surface-inset: #f6f6f9;
+  --ds-surface-overlay: rgba(31, 32, 35, 0.42);
+
+  --ds-border-subtle: #eaeaea;
+  --ds-border-default: #dcdce2;
+  --ds-border-control: #c9cbd4;
+  --ds-border-strong: #c2c5d0;
+  --ds-focus-ring: #7856ff;
+
+  --ds-text-primary: #1f2023;
+  --ds-text-secondary: rgba(0, 0, 0, 0.68);
+  --ds-text-muted: #797979;
+  --ds-text-inverse: #ffffff;
+
+  --ds-action-primary: #1f2023;
+  --ds-action-primary-hover: #32343a;
+  --ds-action-primary-active: #111214;
+  --ds-action-primary-fg: #ffffff;
+  --ds-accent: #7856ff;
+  --ds-accent-strong: #5b3df5;
+  --ds-accent-soft: #f4f3ff;
+  --ds-accent-border: rgba(120, 86, 255, 0.28);
+
+  --ds-status-success: #16a34a;
+  --ds-status-success-soft: rgba(22, 163, 74, 0.10);
+  --ds-status-warning: #d97706;
+  --ds-status-warning-soft: rgba(217, 119, 6, 0.11);
+  --ds-status-danger: #e11d48;
+  --ds-status-danger-soft: rgba(225, 29, 72, 0.09);
+  --ds-status-info: #7856ff;
+  --ds-status-info-soft: rgba(120, 86, 255, 0.10);
+  --ds-status-proposal: #7856ff;
+  --ds-status-proposal-soft: rgba(120, 86, 255, 0.10);
+
+  --ds-selection: rgba(120, 86, 255, 0.18);
+  --ds-shadow-panel: 0 1px 2px rgba(31, 32, 35, 0.04);
+  --ds-shadow-float: 0 12px 36px rgba(31, 32, 35, 0.12);
+
+  --il-box: #ffffff;
+  --il-box-2: #fafafa;
+  --il-box-line: #eaeaea;
+  --il-box-ink: #1f2023;
+  --il-box-ink-2: rgba(0, 0, 0, 0.62);
+  --il-ink: #ffffff;
+  --il-accent: #7856ff;
+  --il-accent-hover: #6242eb;
+  --il-accent-deep: #4f44e0;
+  --il-red: #e11d48;
+  --il-green: #16a34a;
+  --il-blue: #7856ff;
+  --mark-tile: #f4f3ff;
+  --mark-ink: #1f2023;
+
+  --bg: var(--ds-surface-page);
+  --bg-deep: var(--ds-surface-page-deep);
+  --surface: var(--ds-surface-panel);
+  --surface-2: var(--ds-surface-inset);
+  --panel: var(--ds-surface-panel);
+  --line: var(--ds-border-subtle);
+  --line-strong: var(--ds-border-strong);
+  --text: var(--ds-text-primary);
+  --muted: var(--ds-text-secondary);
+  --muted-2: var(--ds-text-muted);
+  --accent: var(--ds-accent);
+  --accent-soft: var(--ds-accent-soft);
+  --shadow: 0 16px 48px rgba(31, 32, 35, 0.08);
+}
+
+html,
+body {
+  background: var(--ds-surface-page);
+  color: var(--ds-text-primary);
+}
+
+body {
+  background:
+    radial-gradient(50% 260px at 14% 0%, rgba(120, 86, 255, 0.07), transparent 72%),
+    radial-gradient(45% 240px at 88% 0%, rgba(255, 117, 87, 0.07), transparent 72%),
+    var(--ds-surface-page);
+}
+
+::selection {
+  background: rgba(120, 86, 255, 0.20);
+  color: #1f2023;
+}
+
+* {
+  scrollbar-color: #d4d6de transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4d6de;
+  border-color: var(--ds-surface-page);
+}
+
+/* Sidebar & top shell */
+.sidebar {
+  background: #ffffff;
+  border-right: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.sidebar .nav-item:hover,
+.sidebar button:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--ds-text-primary);
+}
+
+.sidebar .nav-item.active,
+.sidebar button.active {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+
+.topbar,
+.page-header,
+.workspace-bar {
+  background: rgba(250, 250, 250, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+/* Mixpanel pill buttons */
+.button,
+button.primary {
+  border-radius: 999px;
+}
+
+.button.primary,
+.btn-primary {
+  background: #1f2023;
+  color: #ffffff;
+  border-color: #1f2023;
+}
+
+.button.primary:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) {
+  background: #32343a;
+  border-color: #32343a;
+}
+
+.button.ghost {
+  background: rgba(0, 0, 0, 0.055);
+  color: #1f2023;
+  border-color: transparent;
+}
+
+.button.ghost:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.10);
+  color: #1f2023;
+}
+
+.button.danger {
+  background: rgba(225, 29, 72, 0.08);
+  color: #be123c;
+  border-color: rgba(225, 29, 72, 0.22);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: rgba(225, 29, 72, 0.15);
+}
+
+/* Cards, lists, rows, tabs, inputs — crisp white + #eaeaea hairlines */
+.lin-list,
+.card,
+.panel,
+.modal,
+.dialog,
+.drawer {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.lin-group {
+  background: #fafafa;
+  border-bottom-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.lin-row,
+.flow-lane-wrap {
+  border-bottom-color: #f0f0f4;
+}
+
+.lin-row:hover,
+.flow-lane-wrap.open,
+.flow-item:hover {
+  background: #faf9ff;
+}
+
+.loop-vitals,
+.loop-tabs,
+.tab-bar {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+}
+
+.loop-vital-btn {
+  border-color: var(--ds-border-default);
+}
+
+.loop-vital-btn:hover {
+  border-color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+}
+
+.loop-tab.active,
+.tab-button.active {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  border-color: transparent;
+}
+
+.tab-button:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--ds-text-primary);
+}
+
+.station {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+}
+
+.station-seat {
+  background: #fafafa;
+  border-color: var(--ds-border-subtle);
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  background: #ffffff;
+  color: var(--ds-text-primary);
+  border-color: var(--ds-border-default);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--ds-accent);
+}
+
+/* Code blocks stay dark maroon-ink for crisp syntax contrast */
+pre,
+.code-block {
+  background: #190512;
+  color: #f6f4fa;
+  border-color: rgba(31, 32, 35, 0.12);
+}
+
+code {
+  background: rgba(120, 86, 255, 0.08);
+  color: #4f44e0;
+}
+
+pre code {
+  background: transparent;
+  color: inherit;
+}
+
+/* Finder / Documents light polish */
+.finder-shell,
+.finder-sidebar,
+.finder-main,
+.finder-preview,
+.finder-toolbar,
+.finder-statusbar {
+  background: #ffffff;
+  color: var(--ds-text-primary);
+  border-color: var(--ds-border-subtle);
+}
+
+.finder-sidebar {
+  background: #fafafa;
+}
+
+.finder-row:hover,
+.finder-tree-row:hover {
+  background: rgba(0, 0, 0, 0.035);
+}
+
+.finder-row.selected,
+.finder-tree-row.selected {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}

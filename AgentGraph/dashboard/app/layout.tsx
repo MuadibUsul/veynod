@@ -10,6 +10,7 @@ import "./focus.css";
 import "./vi.css";
 import "./settings.css";
 import "./finder.css";
+import "./mixpanel-theme.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://veynod.com"),
