@@ -284,39 +284,12 @@
   .fed-caps h3 { font-size: 15px; color: var(--text); margin-bottom: 4px; }
   .fed-caps p { margin: 0; }
 
-  /* Federation: Mixpanel Forest Green (#00332a) dotted-grid contrast band. */
-  #federation {
-    background-color: var(--forest);
-    background-image: radial-gradient(rgba(255, 255, 255, .11) 1px, transparent 1px);
-    background-size: 24px 24px;
-    border-top-color: rgba(255, 255, 255, .12);
-    color: #fff;
-  }
-  #federation h2, #federation h3, #federation .chapter-head p b { color: #fff; }
-  #federation .chapter-head p, #federation .fed-caps p, #federation .frame-note { color: rgba(255, 255, 255, .74); }
-  #federation .stage { background: rgba(0, 29, 24, .82); border-color: rgba(255, 255, 255, .14); backdrop-filter: blur(8px); }
-  #federation .diagram-head { color: rgba(255, 255, 255, .74); }
-  #federation .diagram-head b { color: #fff; }
-  #federation .chip { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .2); color: var(--forest-ink); }
-  #federation .fed { background: transparent; }
-  #federation .fed-ws { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .14); }
-  #federation .fed-ws-head { border-bottom-color: rgba(255, 255, 255, .12); }
-  #federation .fed-ws-head b, #federation .fed-log li { color: #fff; }
-  #federation .fed-ws-head .addr, #federation .fed-log li span, #federation .fed-log li.empty { color: rgba(255, 255, 255, .58); }
-  #federation .fed-link { border-color: rgba(255, 255, 255, .28); }
-  #federation .fed-link.live { border-color: var(--forest-ink); }
-  #federation .fed-packet { background: var(--forest-ink); }
-  #federation .lever { background: #fff; color: var(--forest); }
-  #federation .lever:hover { background: #e8fffa; }
-  #federation .fed-block { border-color: rgba(255, 191, 177, .45); color: #ffbfb1; background: rgba(255, 191, 177, .08); }
-  #federation .fed-block:hover { background: rgba(255, 191, 177, .16); }
-  #federation .reset { color: var(--forest-ink); }
-  #federation .stage-foot { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .14); }
-  #federation .stage-foot div { background: rgba(0, 38, 31, .9); color: rgba(255, 255, 255, .74); }
-  #federation .stage-foot b { color: var(--forest-ink); }
-  #federation .fed-caps > div { border-top-color: rgba(255, 255, 255, .14); }
+  /* Federation: stays in the same cohesive light #fafafa + violet editorial system. */
+  #federation .fed-link.live { border-color: var(--accent); }
+  #federation .fed-packet { background: var(--accent); }
+  #federation .stage-foot b { color: var(--text); }
 
-  /* Compare: clean light editorial table separating Forest Green (#federation) and Maroon (#api). */
+  /* Compare: clean light editorial table in the same unified palette. */
   .compare { overflow-x: auto; }
   .compare table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.55; }
   .compare th, .compare td { text-align: left; vertical-align: top; padding: 16px 24px; border-bottom: 1px solid var(--line); }
@@ -329,14 +302,42 @@
   #compare .section-lede a { color: var(--accent); font-weight: 500; }
   #compare .section-lede a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-  /* The page is also the API: Mixpanel Deep Maroon (#33001f) developer band. */
+  /* Continuous Mixpanel Swiss-grid vertical rails down the page. */
+  .statement .wrap, .chapter .wrap, .band .wrap {
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    padding: 88px 40px;
+  }
+  .statement, .chapter, .band { padding: 0; }
+  .statement { background: var(--bg); }
+  .statement .wrap { padding-top: 104px; padding-bottom: 84px; }
+
+  /* The page is also the API: Mixpanel Deep Maroon (#33001f) with symmetric 64px dot-matrix buffer bands. */
   #api {
-    background:
-      radial-gradient(50% 60% at 88% 15%, rgba(200, 86, 255, .20) 0%, transparent 70%),
-      radial-gradient(45% 55% at 15% 85%, rgba(255, 130, 77, .16) 0%, transparent 70%),
-      var(--maroon);
+    background-color: var(--maroon);
     border-top-color: rgba(255, 255, 255, .12);
     color: #fff;
+    position: relative;
+  }
+  #api::before, #api::after {
+    content: "";
+    display: block;
+    width: min(1240px, 100% - 48px);
+    height: 64px;
+    margin: 0 auto;
+    border-left: 1px solid rgba(255, 255, 255, .12);
+    border-right: 1px solid rgba(255, 255, 255, .12);
+    background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  #api::before { border-bottom: 1px solid rgba(255, 255, 255, .12); }
+  #api::after { border-top: 1px solid rgba(255, 255, 255, .12); }
+  #api .wrap {
+    border-left-color: rgba(255, 255, 255, .12);
+    border-right-color: rgba(255, 255, 255, .12);
+    background:
+      radial-gradient(50% 60% at 88% 15%, rgba(200, 86, 255, .18) 0%, transparent 70%),
+      radial-gradient(45% 55% at 15% 85%, rgba(255, 130, 77, .14) 0%, transparent 70%);
   }
   #api h2, #api h3 { color: var(--maroon-ink); }
   #api .section-lede, #api p, #api .payload-row, #api .primitive-list code { color: rgba(255, 255, 255, .76); }
@@ -401,22 +402,33 @@
   .steps h3 { font-size: 16px; }
   .steps p { margin: 4px 0 0; color: var(--text-2); font-size: 15px; }
 
-  /* Mixpanel seamless gradient finale + floating rounded frosted-dark glass footer. */
+  /* Mixpanel exact 6-stop continuous vertical gradient wrapping BOTH .final and footer. */
+  .finale-wrap {
+    border-top: 1px solid var(--line);
+    background: linear-gradient(
+      180deg,
+      #fafafa 0%,
+      #ffffff 8%,
+      #ffd7cf 34%,
+      #9074ff 60%,
+      #472ba0 82%,
+      #15003f 100%
+    );
+    padding-bottom: 28px;
+  }
   .final {
     padding: 120px 0 88px;
-    border-top: 1px solid var(--line);
+    border-top: 0;
     text-align: center;
-    background:
-      linear-gradient(180deg, #fafafa 0%, rgba(250, 250, 250, .86) 24%, rgba(250, 250, 250, 0) 76%),
-      linear-gradient(90deg, #ff7557 0%, #c856ff 52%, #7856ff 100%);
+    background: transparent;
   }
-  .final .wrap { display: grid; justify-items: center; gap: 28px; }
+  .final .wrap { display: grid; justify-items: center; gap: 28px; border: 0; padding: 0; }
   .final .mark-big { width: 58px; height: 48px; color: var(--text); }
   .final h2 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.08; letter-spacing: -.03em; color: var(--text); }
   html[data-lang="zh"] .final h2 { line-height: 1.25; letter-spacing: 0; }
   footer {
-    padding: 0 24px 36px;
-    background: linear-gradient(90deg, #ff7557 0%, #c856ff 52%, #7856ff 100%);
+    padding: 0 24px;
+    background: transparent;
   }
   footer .wrap {
     display: grid;
@@ -424,9 +436,9 @@
     gap: 32px;
     padding: 48px 44px;
     border-radius: 24px;
-    background: linear-gradient(180deg, rgba(20, 12, 28, .48) 0%, rgba(10, 8, 16, .88) 100%);
-    backdrop-filter: blur(44px);
-    -webkit-backdrop-filter: blur(44px);
+    background: linear-gradient(180deg, rgba(0, 0, 0, .20) 0%, rgba(0, 0, 0, .85) 100%);
+    backdrop-filter: blur(50px);
+    -webkit-backdrop-filter: blur(50px);
     border: 1px solid rgba(255, 255, 255, .14);
   }
   footer h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: rgba(255, 255, 255, .58); margin-bottom: 14px; }
@@ -853,6 +865,9 @@ __PRIMITIVES_SECTION__
 
 __FAQ_SECTION__
 
+  </main>
+
+  <div class="finale-wrap">
     <section class="final">
       <div class="wrap">
         <svg class="mark-big reveal" aria-hidden="true"><use href="#mark"/></svg>
@@ -863,9 +878,9 @@ __FAQ_SECTION__
         </div>
       </div>
     </section>
-  </main>
 
 __FOOTER__
+  </div>
 
 <script>
 const payload = __PAYLOAD__;
