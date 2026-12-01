@@ -109,27 +109,27 @@ def render_demo_page(
 <meta name="twitter:image" content="https://veynod.com/og.png">
 <script type="application/ld+json">{jsonld}</script>
 <style>
-:root{{--bg:#080a0e;--panel:#12161e;--line:#263041;--text:#e5e7eb;--muted:#94a3b8;--iris:#a5b4fc;--indigo:#4f46e5}}
-*{{box-sizing:border-box}} body{{margin:0;background:radial-gradient(900px 500px at 70% -10%,#1e1b4b55,transparent),var(--bg);color:var(--text);font:15px/1.55 Inter,system-ui,-apple-system,sans-serif}}
-main{{max-width:1120px;margin:0 auto;padding:56px 24px 72px}}
-.bar{{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase}}
-.brand{{color:var(--iris);font-weight:700}} .pill{{border:1px solid var(--line);border-radius:999px;padding:5px 10px}}
-h1{{font-size:clamp(32px,5vw,56px);line-height:1.05;letter-spacing:-.04em;margin:64px 0 16px;max-width:760px}}
-.lede{{color:var(--muted);font-size:18px;max-width:650px;margin:0 0 28px}}
-.actions{{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:52px}}
-.button{{display:inline-block;border-radius:9px;padding:10px 15px;text-decoration:none;font-weight:600;font-size:13px}}
-.primary{{background:var(--indigo);color:white}} .ghost{{border:1px solid var(--line);color:var(--text)}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px}} .section{{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}}
-h2{{font-size:12px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin:0 0 16px}}
+:root{{color-scheme:light;--bg:#fafafa;--panel:#ffffff;--line:#eaeaea;--text:#1f2023;--muted:rgba(0,0,0,.66);--iris:#7856ff;--indigo:#1f2023;--coral:#ff7557}}
+*{{box-sizing:border-box}} body{{margin:0;background:radial-gradient(60% 420px at 16% 0%,rgba(120,86,255,.15),transparent 70%),radial-gradient(50% 400px at 86% 0%,rgba(255,117,87,.16),transparent 70%),var(--bg);color:var(--text);font:15px/1.6 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}}
+main{{max-width:1120px;margin:0 auto;padding:48px 24px 72px}}
+.bar{{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding-bottom:18px;border-bottom:1px solid var(--line)}}
+.brand{{color:var(--text);font-weight:700;font-size:16px;letter-spacing:-.02em;text-transform:none}} .pill{{border:1px solid rgba(120,86,255,.22);background:#f4f3ff;color:var(--iris);border-radius:999px;padding:4px 12px;font-weight:600}}
+h1{{font-size:clamp(32px,4.8vw,52px);line-height:1.08;letter-spacing:-.035em;font-weight:600;margin:48px 0 16px;max-width:760px;color:var(--text)}}
+.lede{{color:var(--muted);font-size:17px;max-width:650px;margin:0 0 28px}}
+.actions{{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:44px}}
+.button{{display:inline-block;border-radius:999px;padding:10px 18px;text-decoration:none;font-weight:500;font-size:14px;transition:background-color .2s ease}}
+.primary{{background:var(--indigo);color:#fff}} .primary:hover{{background:#32343a}} .ghost{{background:rgba(0,0,0,.065);color:var(--text)}} .ghost:hover{{background:rgba(0,0,0,.11)}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px}} .section{{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}}
+h2{{font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin:0 0 16px}}
 .doc{{border-top:1px solid var(--line);padding:15px 0}} .doc:first-of-type{{border-top:0;padding-top:0}}
-.doc h3{{margin:4px 0 7px;font-size:17px}} .doc p{{margin:0 0 7px;color:var(--muted);font-size:13px}}
-.doc small{{color:#64748b}} .meta{{display:flex;gap:10px;font-size:11px;color:#64748b}}
-.status{{color:var(--iris)}} table{{width:100%;border-collapse:collapse;font-size:13px}}
-th{{text-align:left;color:#64748b;font-weight:500;padding:0 8px 10px 0}} td{{border-top:1px solid var(--line);padding:11px 8px 11px 0;color:var(--muted)}}
-.line{{color:var(--text)}} .dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:#64748b;margin-right:7px}}
-.dot.done{{background:#34d399}} .dot.reviewing{{background:#a5b4fc}} .dot.ready{{background:#fbbf24}}
-.footer{{margin-top:26px;color:#64748b;font-size:12px}} .footer a{{color:var(--iris)}}
-@media(max-width:760px){{.grid{{grid-template-columns:1fr}} main{{padding-top:32px}} h1{{margin-top:44px}}}}
+.doc h3{{margin:4px 0 7px;font-size:16px;color:var(--text)}} .doc p{{margin:0 0 7px;color:var(--muted);font-size:13px}}
+.doc small{{color:#797979}} .meta{{display:flex;gap:10px;font-size:11px;color:#797979}}
+.status{{color:var(--iris);font-weight:600}} table{{width:100%;border-collapse:collapse;font-size:13px}}
+th{{text-align:left;color:#797979;font-weight:600;padding:0 8px 10px 0}} td{{border-top:1px solid var(--line);padding:11px 8px 11px 0;color:var(--muted)}}
+.line{{color:var(--text);font-weight:500}} .dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:#9ca3af;margin-right:7px}}
+.dot.done{{background:#16a34a}} .dot.reviewing{{background:var(--iris)}} .dot.ready{{background:#d97706}}
+.footer{{margin-top:32px;color:#797979;font-size:13px}} .footer a{{color:var(--iris);font-weight:500}}
+@media(max-width:760px){{.grid{{grid-template-columns:1fr}} main{{padding-top:28px}} h1{{margin-top:36px}}}}
 </style></head>
 <body><main>
 <div class="bar"><span class="brand">Veynod</span><span class="pill">public read-only demo</span></div>

@@ -207,15 +207,31 @@ def _render(slug: str, lang: str) -> str:
 <meta name="twitter:image" content="{base_url}/og.png">
 <script type="application/ld+json">{jsonld}</script>
 <style>
-body{{margin:0;font:16px/1.6 system-ui,sans-serif;color:#1f2133;background:#fbfbfe}}
-header{{display:flex;gap:16px;align-items:center;justify-content:space-between;
-padding:12px 20px;border-bottom:1px solid #e4e4f0;background:#fff}}
-a{{color:#4f46e5}}main{{display:flex;gap:32px;max-width:1100px;margin:0 auto;padding:24px 20px}}
-nav ul{{list-style:none;padding-left:0}}nav .group{{font-weight:600;font-size:13px;color:#6b6f8a}}
-article{{flex:1;min-width:0}}pre{{background:#14152b;color:#eef;padding:12px;overflow:auto;
-border-radius:8px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #e4e4f0;
-padding:6px;text-align:left;vertical-align:top}}.callout{{border-left:4px solid #6366f1;
-padding:8px 12px;background:#eef}}@media (max-width:720px){{main{{flex-direction:column}}}}
+:root{{color-scheme:light}}
+body{{margin:0;font:16px/1.65 Inter,system-ui,-apple-system,sans-serif;
+color:#1f2023;background:#fafafa;-webkit-font-smoothing:antialiased}}
+header{{position:sticky;top:0;z-index:10;display:flex;gap:16px;
+align-items:center;justify-content:space-between;height:64px;padding:0 24px;
+border-bottom:1px solid #eaeaea;background:rgba(250,250,250,.86);
+backdrop-filter:blur(12px)}}
+a{{color:#7856ff;text-decoration:none}}a:hover{{text-decoration:underline}}
+main{{display:flex;gap:40px;max-width:1120px;margin:0 auto;padding:32px 24px 64px}}
+nav{{width:240px;flex:none}}nav ul{{list-style:none;padding-left:0;margin:0}}
+nav li{{margin:4px 0}}
+nav .group{{font-weight:600;font-size:12px;text-transform:uppercase;
+letter-spacing:.05em;color:#797979;margin-top:16px}}
+article{{flex:1;min-width:0;background:#fff;border:1px solid #eaeaea;
+border-radius:16px;padding:32px 36px}}
+article h1{{margin-top:0;font-size:32px;letter-spacing:-.025em}}
+pre{{background:#190512;color:#f6f4fa;padding:16px;overflow:auto;
+border-radius:12px;font-size:13px}}
+table{{border-collapse:collapse;width:100%}}
+td,th{{border:1px solid #eaeaea;padding:10px 12px;text-align:left;vertical-align:top}}
+th{{background:#fafafa;font-size:13px}}
+.callout{{border-left:3px solid #7856ff;padding:12px 16px;
+border-radius:0 10px 10px 0;background:#f4f3ff}}
+@media (max-width:720px){{main{{flex-direction:column}}
+nav{{width:auto}}article{{padding:22px}}}}
 </style></head><body>
 <a href="#content">{_e("Skip to content" if lang == "en" else "跳到正文")}</a>
 <header><strong>Veynod Docs</strong>
