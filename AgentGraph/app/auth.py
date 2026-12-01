@@ -149,6 +149,29 @@ def extract_admin_token(request: Request) -> str | None:
     return header.strip() if header and header.strip() else None
 
 
+async def _resolve_agent_token(
+    session: AsyncSession, key_hash: str, now: datetime
+) -> Principal | None:
+    token = (
+        await session.execute(select(AgentToken).where(AgentToken.api_key_hash == key_hash))
+    ).scalar_one_or_none()
+    if token is None:
+        # Within the grace window after a rotation the previous secret still works.
+        token = (await session.execute(select(AgentToken).where(
+            AgentToken.previous_key_hash == key_hash,
+            AgentToken.previous_key_valid_until > now))).scalar_one_or_none()
+    if token is None:
+        return None
+    if token.revoked_at is not None:
+        raise _revoked(token, token.revoked_ancestor or token.canonical_id)
+    if not token.is_active:
+        return None
+    workspace = await session.get(Workspace, token.workspace_id)
+    if workspace is None:
+        return None
+    return await _agent_principal(session, workspace, token, now)
+
+
 async def _resolve_principal(
     session: AsyncSession,
     raw_key: str,
@@ -156,6 +179,16 @@ async def _resolve_principal(
     agent_hint: str | None = None,
 ) -> Principal | None:
     key_hash = hash_api_key(raw_key)
+    now = datetime.now(timezone.utc)
+
+    # Fast path for agent tokens (agt_...): avoid two wasted workspace lookups on
+    # every MCP / REST call while preserving fallback for custom test keys.
+    checked_agent_token = False
+    if settings.agent_key_prefix and raw_key.startswith(settings.agent_key_prefix):
+        checked_agent_token = True
+        agent_principal = await _resolve_agent_token(session, key_hash, now)
+        if agent_principal is not None:
+            return agent_principal
 
     workspace = (
         await session.execute(select(Workspace).where(Workspace.api_key_hash == key_hash))
@@ -191,24 +224,10 @@ async def _resolve_principal(
             token_depth=0,
         )
 
-    token = (
-        await session.execute(select(AgentToken).where(AgentToken.api_key_hash == key_hash))
-    ).scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if token is None:
-        # Within the grace window after a rotation the previous secret still works.
-        token = (await session.execute(select(AgentToken).where(
-            AgentToken.previous_key_hash == key_hash,
-            AgentToken.previous_key_valid_until > now))).scalar_one_or_none()
-    if token is not None:
-        if token.revoked_at is not None:
-            raise _revoked(token, token.revoked_ancestor or token.canonical_id)
-        if not token.is_active:
-            return None
-        workspace = await session.get(Workspace, token.workspace_id)
-        if workspace is None:
-            return None
-        return await _agent_principal(session, workspace, token, now)
+    if not checked_agent_token:
+        agent_principal = await _resolve_agent_token(session, key_hash, now)
+        if agent_principal is not None:
+            return agent_principal
 
     human = (
         await session.execute(

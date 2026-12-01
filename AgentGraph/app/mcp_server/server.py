@@ -272,6 +272,20 @@ def _error_envelope(exc: ToolError) -> dict[str, Any]:
 class VeynodFastMCP(FastMCP):
     """FastMCP with a structured error result for every failed tool call."""
 
+    _cached_tools: list[types.Tool] | None = None
+    _cached_tool_keys: tuple[str, ...] | None = None
+
+    async def list_tools(self) -> list[types.Tool]:
+        # Tools are registered statically at import time; caching avoids
+        # rebuilding 114 Tool schema objects on every tools/list probe.
+        keys = tuple(self._tool_manager._tools.keys())
+        if self._cached_tools is not None and self._cached_tool_keys == keys:
+            return self._cached_tools
+        tools = await super().list_tools()
+        self._cached_tools = tools
+        self._cached_tool_keys = keys
+        return tools
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult | Any:

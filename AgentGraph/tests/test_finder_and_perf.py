@@ -53,3 +53,38 @@ async def test_ws_nerve_unauthenticated_accepts_then_closes_with_4401() -> None:
 
     await ws_nerve(DummyWS())  # type: ignore[arg-type]
     assert events == [("accept", None), ("close", 4001)]
+
+
+@pytest.mark.asyncio
+async def test_mcp_list_tools_caches_full_catalog() -> None:
+    """tools/list must return the full tool catalog and reuse the cached list."""
+    from app.mcp_server.server import mcp
+
+    first = await mcp.list_tools()
+    second = await mcp.list_tools()
+    assert len(first) >= 114
+    assert first is second
+
+
+def test_export_row_hashing_offloaded_to_thread() -> None:
+    """Per-table row hashing must run via asyncio.to_thread, not block the event loop."""
+    import inspect
+
+    src = inspect.getsource(exports._run_export)
+    assert "asyncio.to_thread(\n                _hash_table_rows" in src
+    assert "asyncio.to_thread(_pack_archive)" in src
+
+
+def test_uvicorn_keepalive_exceeds_caddy_keepalive() -> None:
+    """Uvicorn keep-alive must exceed Caddy's upstream keepalive to avoid 502 RSTs."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    dockerfile = (root / "deploy" / "Dockerfile.api").read_text("utf-8")
+    caddyfile = (root / "deploy" / "proxy" / "Caddyfile").read_text("utf-8")
+    uv_match = re.search(r'"--timeout-keep-alive",\s*"(\d+)"', dockerfile)
+    caddy_match = re.search(r"keepalive\s+(\d+)s", caddyfile)
+    assert uv_match is not None, "Dockerfile.api must set --timeout-keep-alive"
+    assert caddy_match is not None, "Caddyfile must set upstream keepalive"
+    assert int(uv_match.group(1)) > int(caddy_match.group(1))
