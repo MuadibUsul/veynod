@@ -284,12 +284,74 @@
   .fed-caps h3 { font-size: 15px; color: var(--text); margin-bottom: 4px; }
   .fed-caps p { margin: 0; }
 
-  /* Federation: stays in the same cohesive light #fafafa + violet editorial system. */
-  #federation .fed-link.live { border-color: var(--accent); }
-  #federation .fed-packet { background: var(--accent); }
-  #federation .stage-foot b { color: var(--text); }
+  /* Continuous color flow across light chapters so there are no dead plain-white voids. */
+  #why { background: linear-gradient(180deg, #faf7ff 0%, #fafafa 55%, #f7f5ff 100%); }
+  #diagram { background: linear-gradient(180deg, #f7f5ff 0%, #fafafa 60%, #fff7f4 100%); }
+  #diagram .stage { background: radial-gradient(60% 70% at 85% 15%, rgba(120, 86, 255, .08), transparent 70%), #fff; }
+  #loop { background: linear-gradient(180deg, #fff7f4 0%, #fafafa 60%, #f3f7ff 100%); }
+  #loop .stage { background: radial-gradient(55% 65% at 15% 15%, rgba(255, 117, 87, .08), transparent 70%), #fff; }
+  #agents { background: linear-gradient(180deg, #f3f7ff 0%, #fafafa 60%, #f2faf7 100%); }
+  #workspace { background: linear-gradient(180deg, #f2faf7 0%, #eef8f4 100%); }
+  #workspace .stage { background: radial-gradient(50% 60% at 88% 85%, rgba(22, 163, 74, .07), transparent 70%), #fff; }
 
-  /* Compare: clean light editorial table in the same unified palette. */
+  /* Federation: Deep Forest Green (#00332a) with symmetric 64px dot-matrix buffer bands. */
+  #federation {
+    background-color: var(--forest);
+    border-top-color: rgba(255, 255, 255, .12);
+    color: #fff;
+    position: relative;
+  }
+  #federation::before, #federation::after {
+    content: "";
+    display: block;
+    width: min(1240px, 100% - 48px);
+    height: 64px;
+    margin: 0 auto;
+    border-left: 1px solid rgba(255, 255, 255, .12);
+    border-right: 1px solid rgba(255, 255, 255, .12);
+    background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1px);
+    background-size: 12px 12px;
+  }
+  #federation::before { border-bottom: 1px solid rgba(255, 255, 255, .12); }
+  #federation::after { border-top: 1px solid rgba(255, 255, 255, .12); }
+  #federation .wrap {
+    border-left-color: rgba(255, 255, 255, .12);
+    border-right-color: rgba(255, 255, 255, .12);
+    background:
+      radial-gradient(50% 60% at 15% 15%, rgba(127, 225, 216, .13) 0%, transparent 70%),
+      radial-gradient(45% 55% at 85% 85%, rgba(59, 169, 116, .14) 0%, transparent 70%);
+  }
+  #federation h2, #federation h3, #federation .chapter-head p b { color: #fff; }
+  #federation .chapter-head p, #federation .fed-caps p, #federation .frame-note { color: rgba(255, 255, 255, .76); }
+  #federation .stage { background: rgba(0, 29, 24, .82); border-color: rgba(255, 255, 255, .14); backdrop-filter: blur(8px); }
+  #federation .diagram-head { color: rgba(255, 255, 255, .78); }
+  #federation .diagram-head b { color: #fff; }
+  #federation .chip { background: rgba(255, 255, 255, .10); border-color: rgba(255, 255, 255, .20); color: var(--forest-ink); }
+  #federation .fed { background: transparent; }
+  #federation .fed-ws { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .14); }
+  #federation .fed-ws-head { border-bottom-color: rgba(255, 255, 255, .12); }
+  #federation .fed-ws-head b, #federation .fed-log li { color: #fff; }
+  #federation .fed-ws-head .addr, #federation .fed-log li span, #federation .fed-log li.empty { color: rgba(255, 255, 255, .60); }
+  #federation .fed-link { border-color: rgba(255, 255, 255, .28); }
+  #federation .fed-link.live { border-color: var(--forest-ink); }
+  #federation .fed-packet { background: var(--forest-ink); }
+  #federation .lever { background: #fff; color: var(--forest); }
+  #federation .lever:hover { background: #e8fffa; }
+  #federation .fed-block { border-color: rgba(255, 191, 177, .45); color: #ffbfb1; background: rgba(255, 191, 177, .08); }
+  #federation .fed-block:hover { background: rgba(255, 191, 177, .16); }
+  #federation .reset { color: var(--forest-ink); }
+  #federation .stage-foot { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .14); }
+  #federation .stage-foot div { background: rgba(0, 38, 31, .90); color: rgba(255, 255, 255, .76); }
+  #federation .stage-foot b { color: var(--forest-ink); }
+  #federation .fed-caps > div { border-top-color: rgba(255, 255, 255, .14); }
+
+  /* Compare: soft mint-to-blush gradient bridge smoothly connecting Forest Green (#federation) to Maroon (#api). */
+  #compare {
+    background: linear-gradient(180deg, #eef8f4 0%, #fafafa 48%, #faf0f6 100%);
+  }
+  #connect {
+    background: linear-gradient(180deg, #faf0f6 0%, #fafafa 50%, #fafafa 100%);
+  }
   .compare { overflow-x: auto; }
   .compare table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.55; }
   .compare th, .compare td { text-align: left; vertical-align: top; padding: 16px 24px; border-bottom: 1px solid var(--line); }
