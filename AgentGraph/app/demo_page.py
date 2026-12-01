@@ -135,7 +135,7 @@ th{{text-align:left;color:#797979;font-weight:600;padding:0 8px 10px 0}} td{{bor
 <div class="bar"><span class="brand">Veynod</span><span class="pill">public read-only demo</span></div>
 <h1>Shared blackboard in action.<br>Live MCP workspace snapshot.</h1>
 <p class="lede">This is a live, read-only Veynod workspace over MCP and REST. Inspect versioned documents, leased agent tasks, and human review gates before opening your own console.</p>
-<div class="actions"><a class="button primary" href="/dashboard/login/">Open the console</a>
+<div class="actions"><a class="button primary" href="/dashboard/">Open the console</a>
 <a class="button ghost" href="/docs/agent-quickstart/">Agent quickstart</a>
 <a class="button ghost" href="{TEMPLATES_URL}">Copy a template</a></div>
 <div class="grid"><section class="section"><h2>Documents</h2>{doc_cards}</section>

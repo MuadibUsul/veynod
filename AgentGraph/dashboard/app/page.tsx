@@ -1481,13 +1481,8 @@ export default function ConsolePage() {
   ) : panel);
   const section = sections && tab !== "loop" ? sections.find((item) => item.id === tab)?.label : undefined;
 
-  if (!mounted) {
-    return (
-      <div className="boot">
-        <div className="boot-mark"><BrandMark size={52} /></div>
-        <span>{t("Loading console…")}</span>
-      </div>
-    );
+  if (!mounted || (!sessionToken && !adminToken)) {
+    return null;
   }
 
   return (

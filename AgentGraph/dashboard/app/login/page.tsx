@@ -45,6 +45,7 @@ export default function LoginPage() {
   const [displayName, setDisplayName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const googleRef = useRef<HTMLDivElement>(null);
   const googleSignInRef = useRef<(credential: string) => Promise<void>>(
@@ -66,15 +67,18 @@ export default function LoginPage() {
         signal: AbortSignal.timeout(8000),
       }).then((response) => {
         if (response.ok) {
-          window.location.assign(returnDestination());
+          window.location.replace(returnDestination());
         } else {
           localStorage.removeItem(SESSION_KEY);
+          setCheckingSession(false);
         }
-      }).catch(() => undefined);
+      }).catch(() => setCheckingSession(false));
     } else if (
       sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY)
     ) {
-      window.location.assign("/dashboard/");
+      window.location.replace("/dashboard/");
+    } else {
+      setCheckingSession(false);
     }
     void fetch(`${normalizeBase(base)}/v1/auth/config`, {
       signal: AbortSignal.timeout(10000),
@@ -230,6 +234,10 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (checkingSession) {
+    return null;
   }
 
   return (
