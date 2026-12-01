@@ -167,10 +167,17 @@ export function DocumentsView({
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [query, setQuery] = useState("");
 
-  // Navigation stack (Back / Forward like macOS Finder)
-  const [history, setHistory] = useState<NavLocation[]>([{ scope: "all", folderPath: "" }]);
-  const [historyIdx, setHistoryIdx] = useState(0);
-  const currentNav = history[historyIdx] ?? { scope: "all", folderPath: "" };
+  // Atomic navigation stack (Back / Forward / Up like macOS Finder & iOS Files)
+  const [navState, setNavState] = useState<{ stack: NavLocation[]; index: number }>({
+    stack: [{ scope: "all", folderPath: "" }],
+    index: 0,
+  });
+  const lastNavAtRef = useRef(0);
+  const currentNav =
+    navState.stack[Math.min(Math.max(0, navState.index), navState.stack.length - 1)] ?? {
+      scope: "all" as const,
+      folderPath: "",
+    };
 
   // Selected entry (folder, doc, or blob)
   const [activeUid, setActiveUid] = useState<string | null>(null);
@@ -243,6 +250,9 @@ export function DocumentsView({
   }, []);
 
   useEffect(() => {
+    setNavState({ stack: [{ scope: "all", folderPath: "" }], index: 0 });
+    setQuery("");
+    setActiveUid(null);
     try {
       const raw = window.localStorage.getItem(`veynod.finder.folders.${workspaceId}`);
       setVirtualFolders(raw ? (JSON.parse(raw) as string[]) : []);
@@ -413,29 +423,42 @@ export function DocumentsView({
     };
   }, [previewTargetBlob?.id, apiBase, credential, sessionMode, workspaceId]);
 
-  // Navigation helpers
-  const navigateTo = useCallback(
-    (next: NavLocation) => {
-      setHistory((prev) => {
-        const sliced = prev.slice(0, historyIdx + 1);
-        const top = sliced[sliced.length - 1];
-        if (top && top.scope === next.scope && top.folderPath === next.folderPath) {
-          return sliced;
-        }
-        return [...sliced, next];
-      });
-      setHistoryIdx((idx) => idx + 1);
-      setContextMenu(null);
-    },
-    [historyIdx],
-  );
+  // Navigation helpers (atomic stack + index so history can never drift out of bounds)
+  const navigateTo = useCallback((next: NavLocation) => {
+    lastNavAtRef.current = Date.now();
+    setQuery("");
+    setNavState((prev) => {
+      const clamped = Math.min(Math.max(0, prev.index), prev.stack.length - 1);
+      const sliced = prev.stack.slice(0, clamped + 1);
+      const top = sliced[sliced.length - 1];
+      if (top && top.scope === next.scope && top.folderPath === next.folderPath) {
+        return { stack: sliced, index: sliced.length - 1 };
+      }
+      const nextStack = [...sliced, next];
+      return { stack: nextStack, index: nextStack.length - 1 };
+    });
+    if (next.folderPath) {
+      setActiveUid(`folder:${next.folderPath}`);
+    }
+    setContextMenu(null);
+  }, []);
 
   const goBack = () => {
-    if (historyIdx > 0) setHistoryIdx((idx) => idx - 1);
+    setNavState((prev) =>
+      prev.index > 0 ? { ...prev, index: prev.index - 1 } : prev,
+    );
   };
   const goForward = () => {
-    if (historyIdx < history.length - 1) setHistoryIdx((idx) => idx + 1);
+    setNavState((prev) =>
+      prev.index < prev.stack.length - 1 ? { ...prev, index: prev.index + 1 } : prev,
+    );
   };
+  const goUp = useCallback(() => {
+    if (!currentNav.folderPath) return;
+    const segs = cleanSegments(currentNav.folderPath);
+    const parent = segs.slice(0, -1).join("/");
+    navigateTo({ scope: "all", folderPath: parent });
+  }, [currentNav.folderPath, navigateTo]);
 
   // Compute displayed entries for current scope / folder / search query
   const displayedEntries = useMemo(() => {
@@ -598,6 +621,14 @@ export function DocumentsView({
         navigateTo({ scope: "all", folderPath: activeEntry.path });
         return;
       }
+      if (
+        (event.key === "Backspace" || ((event.altKey || event.metaKey) && event.key === "ArrowUp")) &&
+        currentNav.folderPath
+      ) {
+        event.preventDefault();
+        goUp();
+        return;
+      }
       if ((event.key === "ArrowDown" || event.key === "ArrowUp") && displayedEntries.length > 0) {
         event.preventDefault();
         const idx = displayedEntries.findIndex((e) => e.uid === activeUid);
@@ -663,8 +694,8 @@ export function DocumentsView({
   function createVirtualFolder() {
     const clean = newFolderName.trim().replace(/^\/+|\/+$/g, "");
     if (!clean) return;
-    const base = currentNav.folderPath || "default";
-    const full = `${base}/${clean}`.replace(/\/+/g, "/");
+    const base = currentNav.folderPath;
+    const full = base ? `${base}/${clean}`.replace(/\/+/g, "/") : clean;
     if (!virtualFolders.includes(full)) {
       saveVirtualFolders([...virtualFolders, full]);
     }
@@ -672,6 +703,17 @@ export function DocumentsView({
     setShowCreateFolder(false);
     navigateTo({ scope: "all", folderPath: full });
     notify(t("Folder {name} ready.", { name: clean }));
+  }
+
+  function removeVirtualFolder(folderPath: string) {
+    const next = virtualFolders.filter(
+      (f) => f !== folderPath && !f.startsWith(`${folderPath}/`),
+    );
+    saveVirtualFolders(next);
+    if (currentNav.folderPath === folderPath || currentNav.folderPath.startsWith(`${folderPath}/`)) {
+      const parent = cleanSegments(folderPath).slice(0, -1).join("/");
+      navigateTo({ scope: "all", folderPath: parent });
+    }
   }
 
   async function createNamespace() {
@@ -1262,7 +1304,7 @@ export function DocumentsView({
               type="button"
               className="finder-nav-btn"
               onClick={goBack}
-              disabled={historyIdx <= 0}
+              disabled={navState.index <= 0}
               aria-label="Back"
             >
               ‹
@@ -1271,10 +1313,20 @@ export function DocumentsView({
               type="button"
               className="finder-nav-btn"
               onClick={goForward}
-              disabled={historyIdx >= history.length - 1}
+              disabled={navState.index >= navState.stack.length - 1}
               aria-label="Forward"
             >
               ›
+            </button>
+            <button
+              type="button"
+              className="finder-nav-btn"
+              onClick={goUp}
+              disabled={!currentNav.folderPath}
+              title={t("Up one level")}
+              aria-label={t("Up one level")}
+            >
+              ↑
             </button>
           </div>
 
@@ -1628,8 +1680,17 @@ export function DocumentsView({
                       <tr
                         key={entry.uid}
                         className={`finder-list-row${activeUid === entry.uid ? " selected" : ""}`}
-                        onClick={() => selectEntry(entry)}
-                        onDoubleClick={() => activateEntry(entry)}
+                        onClick={() => {
+                          if (entry.kind === "folder") {
+                            if (Date.now() - lastNavAtRef.current < 260) return;
+                            activateEntry(entry);
+                          } else {
+                            selectEntry(entry);
+                          }
+                        }}
+                        onDoubleClick={() => {
+                          if (entry.kind !== "folder") activateEntry(entry);
+                        }}
                         onContextMenu={(e) => openContextMenu(e, entry)}
                       >
                         <td>
@@ -1666,13 +1727,16 @@ export function DocumentsView({
                         type="button"
                         className={`finder-tile${activeUid === entry.uid ? " selected" : ""}`}
                         onClick={() => {
-                          if (entry.kind === "folder" && window.innerWidth <= 920) {
+                          if (entry.kind === "folder") {
+                            if (Date.now() - lastNavAtRef.current < 260) return;
                             activateEntry(entry);
                           } else {
                             selectEntry(entry);
                           }
                         }}
-                        onDoubleClick={() => activateEntry(entry)}
+                        onDoubleClick={() => {
+                          if (entry.kind !== "folder") activateEntry(entry);
+                        }}
                         onContextMenu={(e) => openContextMenu(e, entry)}
                       >
                         <span className="finder-tile-visual">
@@ -1785,14 +1849,56 @@ export function DocumentsView({
                       </>
                     )}
                   </dl>
-                  <button
-                    type="button"
-                    className="finder-tool-btn primary"
-                    style={{ justifyContent: "center" }}
-                    onClick={() => navigateTo({ scope: "all", folderPath: activeEntry.path })}
-                  >
-                    {t("Open & Edit")}
-                  </button>
+                  {currentNav.folderPath !== activeEntry.path ? (
+                    <button
+                      type="button"
+                      className="finder-tool-btn primary"
+                      style={{ justifyContent: "center" }}
+                      onClick={() => navigateTo({ scope: "all", folderPath: activeEntry.path })}
+                    >
+                      {t("Open Folder")}
+                    </button>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div className="pill" style={{ alignSelf: "flex-start" }}>
+                        {t("Current folder")}
+                      </div>
+                      <button
+                        type="button"
+                        className="finder-tool-btn primary"
+                        style={{ justifyContent: "center" }}
+                        onClick={openNewDocModal}
+                      >
+                        <IconPlus size={13} /> {t("New Doc")}
+                      </button>
+                      <button
+                        type="button"
+                        className="finder-tool-btn"
+                        style={{ justifyContent: "center" }}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        ↑ {t("Upload")}
+                      </button>
+                      <button
+                        type="button"
+                        className="finder-tool-btn"
+                        style={{ justifyContent: "center" }}
+                        onClick={() => setShowCreateFolder(true)}
+                      >
+                        <IconPlus size={13} /> {t("New Folder")}
+                      </button>
+                    </div>
+                  )}
+                  {virtualFolders.includes(activeEntry.path) && (activeEntry.childCount ?? 0) === 0 && (
+                    <button
+                      type="button"
+                      className="finder-tool-btn"
+                      style={{ justifyContent: "center", color: "var(--ds-danger)" }}
+                      onClick={() => removeVirtualFolder(activeEntry.path)}
+                    >
+                      {t("Remove empty folder")}
+                    </button>
+                  )}
                 </div>
               </>
             ) : activeEntry?.kind === "blob" && activeEntry.blob ? (
@@ -2238,9 +2344,24 @@ export function DocumentsView({
                     if (target.kind === "doc") setMode("edit");
                   }}
                 >
-                  <span>{t("Open & Edit")}</span>
+                  <span>{contextMenu.entry.kind === "folder" ? t("Open Folder") : t("Open & Edit")}</span>
                   <span className="finder-ctx-kbd">↵</span>
                 </button>
+                {contextMenu.entry.kind === "folder" &&
+                  virtualFolders.includes(contextMenu.entry.path) &&
+                  (contextMenu.entry.childCount ?? 0) === 0 && (
+                    <button
+                      type="button"
+                      className="finder-ctx-item danger"
+                      onClick={() => {
+                        const target = contextMenu.entry!;
+                        setContextMenu(null);
+                        removeVirtualFolder(target.path);
+                      }}
+                    >
+                      <span>{t("Remove empty folder")}</span>
+                    </button>
+                  )}
                 {contextMenu.entry.kind === "doc" && contextMenu.entry.doc && (
                   <>
                     <div className="finder-ctx-sep" />

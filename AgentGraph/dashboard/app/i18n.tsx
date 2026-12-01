@@ -2419,6 +2419,10 @@ const ZH: Record<string, string> = {
   "Attach file": "添加附件",
   "Detach": "解除关联",
   "Import .md/.txt as editable blackboard docs": "将 .md/.txt 导入为可协同编辑文档",
+  "Open Folder": "打开文件夹",
+  "Up one level": "返回上一级",
+  "Current folder": "当前所在文件夹",
+  "Remove empty folder": "移除空文件夹",
 };
 
 const EN: Record<string, string> = {};
