@@ -49,16 +49,18 @@ async def list_blobs(
 @router.get("/blobs/{blob_id}", summary="Download a blob by id")
 async def download_blob(
     blob_id: str,
+    inline: bool = Query(default=False),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_db),
 ) -> Response:
     blob = await blobs.read_blob(session, principal, blob_id)
     filename = quote(blob.file_name, safe="")
+    disposition = "inline" if inline else "attachment"
     return Response(
         content=blob.content or b"",
         media_type=blob.media_type,
         headers={
-            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{filename}",
             "X-Content-SHA256": blob.sha256,
             "Cache-Control": "no-store",
         },

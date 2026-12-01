@@ -92,7 +92,15 @@ function sessionPath(path: string, workspaceId: string, method: string): string 
   if (rest === "/agent-tokens" || rest.startsWith("/agent-tokens/") || rest.startsWith("/agent-tokens?")) {
     return `/v1/human${rest}`;
   }
-  if (rest === "/namespaces") return "/v1/human/namespaces";
+  if (rest === "/namespaces") {
+    return method === "POST" ? "/v1/namespaces" : "/v1/human/namespaces";
+  }
+  if (rest.startsWith("/namespaces/")) {
+    return `/v1/human${rest}`;
+  }
+  if (rest === "/blobs" || rest.startsWith("/blobs/") || rest.startsWith("/blobs?")) {
+    return `/v1${rest}`;
+  }
   if (rest.startsWith("/blackboard")) return `/v1/human${rest}`;
   if (rest === "/agents") return "/v1/agents?limit=200";
   if (rest.startsWith("/document-parts")) return `/v1/human${rest}`;
@@ -129,7 +137,17 @@ function sessionPath(path: string, workspaceId: string, method: string): string 
     return method === "POST" ? "/v1/human/documents" : `/v1/documents${rest.slice(10)}`;
   }
   if (rest.startsWith("/documents/")) {
-    if (rest.includes("/versions")) return `/v1/documents${rest.slice(10)}`;
+    if (rest.includes("/versions") || rest.includes("/blobs")) {
+      return `/v1/documents${rest.slice(10)}`;
+    }
+    if (
+      rest.endsWith("/archive") ||
+      rest.endsWith("/restore") ||
+      rest.endsWith("/rename")
+    ) {
+      return `/v1/documents${rest.slice(10)}`;
+    }
+    if (rest.endsWith("/purge")) return `/v1/human${rest}`;
     if (rest.endsWith("/verify") || rest.endsWith("/deprecate")) return `/v1/human${rest}`;
     if (method === "PUT" || method === "PATCH") return `/v1/human${rest}`;
     return `/v1/documents${rest.slice(10)}`;
@@ -474,30 +492,62 @@ export default function ConsolePage() {
   }, [connected, selectedId, sessionMode, tab]);
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const method = (init?.method ?? "GET").toUpperCase();
     const headers = new Headers(init?.headers);
     const credential = sessionMode ? sessionToken : adminToken;
     headers.set("Authorization", `Bearer ${credential}`);
-    if (init?.body) headers.set("Content-Type", "application/json");
+    const isBinary =
+      init?.body instanceof Blob ||
+      init?.body instanceof ArrayBuffer ||
+      ArrayBuffer.isView(init?.body);
+    if (init?.body && !isBinary && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
     const effectivePath =
       sessionMode && selectedId
-        ? sessionPath(path, selectedId, (init?.method ?? "GET").toUpperCase())
+        ? sessionPath(path, selectedId, method)
         : path;
-    const response = await fetch(`${normalizeBase(apiBase)}${effectivePath}`, {
-      ...init,
-      headers,
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) {
-      let message = `HTTP ${response.status}`;
+    const url = `${normalizeBase(apiBase)}${effectivePath}`;
+    const idempotent = method === "GET" || method === "HEAD";
+
+    for (let attempt = 0; attempt < (idempotent ? 2 : 1); attempt += 1) {
       try {
-        const body = await response.json();
-        message = body?.error?.message ?? message;
-      } catch {
-        // Keep the HTTP status.
+        const response = await fetch(url, {
+          ...init,
+          headers,
+          signal: init?.signal ?? AbortSignal.timeout(25000),
+        });
+        if (!response.ok) {
+          if (idempotent && attempt === 0 && [502, 503, 504].includes(response.status)) {
+            await new Promise((resolve) => window.setTimeout(resolve, 600));
+            continue;
+          }
+          let message = `HTTP ${response.status}`;
+          try {
+            const body = await response.json();
+            message = body?.error?.message ?? message;
+          } catch {
+            // Keep the HTTP status.
+          }
+          throw new Error(message);
+        }
+        return (await response.json()) as T;
+      } catch (caught) {
+        const raw = caught instanceof Error ? caught.message : String(caught);
+        const timedOut =
+          (caught instanceof DOMException && caught.name === "TimeoutError") ||
+          /timed out|TimeoutError|aborted due to timeout/i.test(raw);
+        if (idempotent && attempt === 0 && (timedOut || raw === "Failed to fetch")) {
+          await new Promise((resolve) => window.setTimeout(resolve, 600));
+          continue;
+        }
+        if (timedOut) {
+          throw new Error(t("Server response timed out; please try again."));
+        }
+        throw caught;
       }
-      throw new Error(message);
     }
-    return (await response.json()) as T;
+    throw new Error(t("Unable to complete request."));
   }
 
   const api: ApiRequest = request;
@@ -714,24 +764,29 @@ export default function ConsolePage() {
 
     async function loadOne<T>(
       label: string,
-      promise: Promise<T>,
+      promise: () => Promise<T>,
       apply: (value: T) => void,
+      critical = false,
     ) {
       if (locked && !["stats", "budget", "usage"].includes(label)) return;
       try {
-        apply(await promise);
+        apply(await promise());
       } catch (caught) {
-        failures.push(
-          `${label}: ${caught instanceof Error ? caught.message : "request failed"}`,
-        );
+        if (critical) {
+          failures.push(
+            caught instanceof Error ? caught.message : t("Request failed"),
+          );
+        }
         if (label === "stats") setLoading(false);
       }
     }
 
+    // Phase 1: load only the essential shell (4 lightweight calls instead of 15)
+    // so switching workspaces renders immediately without saturating connections.
     await Promise.all([
       loadOne(
         "stats",
-        call<Stats>(`/v1/admin/workspaces/${id}/stats`),
+        () => call<Stats>(`/v1/admin/workspaces/${id}/stats`),
         (nextStats) => {
           setStats(nextStats);
           setLoading(false);
@@ -750,24 +805,23 @@ export default function ConsolePage() {
             ),
           );
         },
+        true,
       ),
       loadOne(
         "tasks",
-        call<{ items: TaskSummary[] }>(
-          `/v1/admin/workspaces/${id}/tasks?limit=500`,
-        ),
+        () =>
+          call<{ items: TaskSummary[] }>(
+            `/v1/admin/workspaces/${id}/tasks?limit=500`,
+          ),
         (value) => setTasks(value.items),
-      ),
-      loadOne(
-        "slots",
-        call<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`),
-        (value) => setSlots(value.items),
+        true,
       ),
       loadOne(
         "documents",
-        call<DocumentPage>(
-          `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
-        ),
+        () =>
+          call<DocumentPage>(
+            `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+          ),
         (value) => {
           setDocuments(value.items);
           setDocTotal(value.total ?? value.items.length);
@@ -775,83 +829,103 @@ export default function ConsolePage() {
         },
       ),
       loadOne(
-        "agent-tokens",
-        call<{ items: AgentToken[]; computer_keys?: number }>(
-          `/v1/admin/workspaces/${id}/agent-tokens`,
-        ),
-        (value) => {
-          setAgents(value.items);
-          setComputerKeys(value.computer_keys ?? 0);
-        },
-      ),
-      loadOne(
-        "audit",
-        call<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`),
-        (value) => setAudit(value),
-      ),
-      loadOne(
-        "timeline",
-        call<{ items: TimelineItem[] }>(
-          `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
-        ),
-        (value) => setTimeline(value.items),
-      ),
-      loadOne(
-        "proposals",
-        call<{ items: Proposal[] }>(
-          `/v1/admin/workspaces/${id}/proposals?limit=100`,
-        ),
-        (value) => setProposals(value.items),
-      ),
-      loadOne(
-        "policies",
-        call<{ items: PathPolicy[] }>(
-          `/v1/admin/workspaces/${id}/policies`,
-        ),
-        (value) => setPolicies(value.items),
-      ),
-      loadOne(
-        "budget",
-        call<Budget>(`/v1/admin/workspaces/${id}/budget`),
-        (value) => setBudget(value),
-      ),
-      loadOne(
-        "usage",
-        call<Usage>(`/v1/admin/workspaces/${id}/usage`),
-        (value) => setUsage(value),
-      ),
-      loadOne(
         "directory",
-        call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
+        () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
         (value) => setDirectory(value.items),
-      ),
-      loadOne(
-        "webhooks",
-        call<{ items: WebhookRule[] }>(
-          `/v1/admin/workspaces/${id}/webhooks`,
-        ),
-        (value) => setWebhooks(value.items),
-      ),
-      loadOne(
-        "actions",
-        call<{ items: ExternalAction[] }>(
-          `/v1/admin/workspaces/${id}/external-actions`,
-        ),
-        (value) => setActions(value.items),
-      ),
-      loadOne(
-        "human-users",
-        call<{ items: HumanUser[] }>(
-          `/v1/admin/workspaces/${id}/human-users`,
-        ),
-        (value) => setHumanUsers(value.items),
       ),
     ]);
     window.clearTimeout(emergency);
     setLoading(false);
-    if (!quiet || failures.length) {
+    if (!quiet) {
       setError(failures[0] ?? null);
     }
+
+    // Phase 2: hydrate secondary views in two gentle waves without blocking UI.
+    void (async () => {
+      await Promise.allSettled([
+        loadOne(
+          "slots",
+          () => call<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`),
+          (value) => setSlots(value.items),
+        ),
+        loadOne(
+          "agent-tokens",
+          () =>
+            call<{ items: AgentToken[]; computer_keys?: number }>(
+              `/v1/admin/workspaces/${id}/agent-tokens`,
+            ),
+          (value) => {
+            setAgents(value.items);
+            setComputerKeys(value.computer_keys ?? 0);
+          },
+        ),
+        loadOne(
+          "proposals",
+          () =>
+            call<{ items: Proposal[] }>(
+              `/v1/admin/workspaces/${id}/proposals?limit=100`,
+            ),
+          (value) => setProposals(value.items),
+        ),
+        loadOne(
+          "budget",
+          () => call<Budget>(`/v1/admin/workspaces/${id}/budget`),
+          (value) => setBudget(value),
+        ),
+        loadOne(
+          "usage",
+          () => call<Usage>(`/v1/admin/workspaces/${id}/usage`),
+          (value) => setUsage(value),
+        ),
+      ]);
+      await Promise.allSettled([
+        loadOne(
+          "audit",
+          () => call<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`),
+          (value) => setAudit(value),
+        ),
+        loadOne(
+          "timeline",
+          () =>
+            call<{ items: TimelineItem[] }>(
+              `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
+            ),
+          (value) => setTimeline(value.items),
+        ),
+        loadOne(
+          "policies",
+          () =>
+            call<{ items: PathPolicy[] }>(
+              `/v1/admin/workspaces/${id}/policies`,
+            ),
+          (value) => setPolicies(value.items),
+        ),
+        loadOne(
+          "webhooks",
+          () =>
+            call<{ items: WebhookRule[] }>(
+              `/v1/admin/workspaces/${id}/webhooks`,
+            ),
+          (value) => setWebhooks(value.items),
+        ),
+        loadOne(
+          "actions",
+          () =>
+            call<{ items: ExternalAction[] }>(
+              `/v1/admin/workspaces/${id}/external-actions`,
+            ),
+          (value) => setActions(value.items),
+        ),
+        loadOne(
+          "human-users",
+          () =>
+            call<{ items: HumanUser[] }>(
+              `/v1/admin/workspaces/${id}/human-users`,
+            ),
+          (value) => setHumanUsers(value.items),
+        ),
+      ]);
+    })();
   }
 
   async function refreshLive(id: string) {
@@ -1627,8 +1701,8 @@ export default function ConsolePage() {
           {!connected ? (
             <section className="welcome">
               <h1>
-                {t("The third space for agents.")}<br />
-                <span className="accent">{t("Build yourself a winning team.")}</span>
+                {t("Shared blackboard for agents.")}<br />
+                <span className="accent">{t("MCP control plane for AI teams.")}</span>
               </h1>
               <p className="lede">
                 {t("Agents settle in, work as one team and build what you drew. You step in only where the decision is yours.")}
@@ -1788,6 +1862,9 @@ export default function ConsolePage() {
                   {tab === "documents" && (
                     <DocumentsView
                       workspaceId={selectedWorkspace.id}
+                      apiBase={apiBase}
+                      credential={sessionMode ? sessionToken : adminToken}
+                      sessionMode={sessionMode}
                       documents={documents}
                       total={docTotal}
                       namespaceCounts={stats?.document_namespaces ?? {}}
@@ -1798,17 +1875,28 @@ export default function ConsolePage() {
                       selected={selectedDoc}
                       request={api}
                       onSelect={openDocument}
+                      onRefreshWorkspace={() => void loadWorkspace(selectedWorkspace.id, true)}
+                      onRemoved={(docKey) => {
+                        if (selectedDocKey === docKey) {
+                          setSelectedDoc(null);
+                          setSelectedDocKey(null);
+                        }
+                        setDocuments((current) =>
+                          current.filter((item) => item.doc_key !== docKey),
+                        );
+                        setDocTotal((total) => Math.max(0, total - 1));
+                      }}
                       onUpdated={(doc) => {
                         setSelectedDoc(doc);
                         setSelectedDocKey(doc.doc_key);
                         setDocuments((current) => {
                           const exists = current.some(
-                            (item) => item.doc_key === doc.doc_key,
+                            (item) => item.id === doc.id || item.doc_key === doc.doc_key,
                           );
                           if (!exists) setDocTotal((total) => total + 1);
                           return exists
                             ? current.map((item) =>
-                                item.doc_key === doc.doc_key ? doc : item,
+                                item.id === doc.id || item.doc_key === doc.doc_key ? doc : item,
                               )
                             : [{ ...doc }, ...current];
                         });

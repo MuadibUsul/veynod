@@ -212,6 +212,12 @@ export class Messenger {
     ws.addEventListener("close", (event) => {
       this.#clearTimers();
       if (this.stopped) return;
+      if (event.code === 4001 || event.code === 4401) {
+        this.say(`[nerve] unauthorized (${event.reason || event.code}); backing off 60s`);
+        const timer = setTimeout(() => this.#connect(), 60_000 + Math.random() * 5_000);
+        timer.unref?.();
+        return;
+      }
       this.say(`[nerve] socket closed (${event.code}); reconnecting`);
       const delay = Math.min(MAX_BACKOFF_MS, 100 * 2 ** this.attempts++) + Math.random() * 150;
       setTimeout(() => this.#connect(), delay);

@@ -72,6 +72,10 @@ async def _authenticate(ws: WebSocket) -> tuple[Principal, str, str] | None:
 async def ws_nerve(ws: WebSocket) -> None:
     authenticated = await _authenticate(ws)
     if authenticated is None:
+        # Accepting before sending 4401 avoids Uvicorn's pre-handshake ASGI
+        # error log and delivers the explicit CLOSE_UNAUTHORIZED code to peers
+        # so revoked clients stop tight-loop reconnecting.
+        await ws.accept()
         await ws.close(code=CLOSE_UNAUTHORIZED, reason="UNAUTHORIZED_OR_IDENTITY_MISMATCH")
         return
     principal, agent_id, host_id = authenticated

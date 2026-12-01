@@ -17,20 +17,21 @@ import logging
 import secrets
 import time
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import Any
 
 from sqlalchemy import select, text
 
 from app.config import settings
 from app.database import session_scope
+from app.engine.scheduler import DisjointWriteSetScheduler
+from app.mcp_server.syscalls import GateCheckResult
 from app.models import CodeArtifact, DagTask, TaskStatus, Workspace
 from app.services.ast_slicer import get_slicer
-from app.engine.scheduler import DisjointWriteSetScheduler
 from app.services.event_bus import EventBus
 from app.services.git_ops import GitRepository
 from app.services.runtime_metrics import get_runtime_metrics
-from app.mcp_server.syscalls import GateCheckResult
 from app.services.verification_gate import (
     DeterministicVerificationGate,
     MergeFenceLost,
@@ -65,13 +66,14 @@ class MergeCoordinator:
         except Exception:  # noqa: BLE001 - keep the coordinator alive
             logger.exception("merge coordinator startup reconciliation failed")
         while not self._stopping:
+            did_work = False
             try:
-                await self.process_all()
+                did_work = await self.process_all()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
                 logger.exception("merge coordinator iteration failed")
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.05 if did_work else 1.0)
 
     # --------------------------------------------------------------- election
     async def acquire(self, workspace_id: uuid.UUID) -> int | None:
@@ -154,16 +156,25 @@ class MergeCoordinator:
     async def _workspace_ids(self) -> list[uuid.UUID]:
         async with session_scope() as session:
             if settings.cell_id is None:
-                rows = await session.execute(select(Workspace.workspace_id))
+                rows = await session.execute(
+                    text(
+                        """
+                        SELECT DISTINCT workspace_id
+                        FROM merge_intents
+                        WHERE status IN ('PENDING', 'RUNNING')
+                        """
+                    )
+                )
             else:
                 rows = await session.execute(
                     text(
                         """
-                        SELECT w.workspace_id
-                        FROM workspaces w
+                        SELECT DISTINCT mi.workspace_id
+                        FROM merge_intents mi
                         JOIN repository_placements rp
-                          ON rp.workspace_id = w.workspace_id
-                        WHERE rp.cell_id = :cell_id AND rp.status = 'ACTIVE'
+                          ON rp.workspace_id = mi.workspace_id
+                        WHERE mi.status IN ('PENDING', 'RUNNING')
+                          AND rp.cell_id = :cell_id AND rp.status = 'ACTIVE'
                         """
                     ),
                     {"cell_id": str(settings.cell_id)},
@@ -172,8 +183,9 @@ class MergeCoordinator:
             await session.commit()
         return ids
 
-    async def process_all(self) -> None:
+    async def process_all(self) -> bool:
         workspace_ids = await self._workspace_ids()
+        processed = False
         for workspace_id in workspace_ids:
             token = await self.acquire(workspace_id)
             if token is None:
@@ -185,9 +197,11 @@ class MergeCoordinator:
                     intent = await self.claim(workspace_id, token)
                     if intent is None:
                         break
+                    processed = True
                     await self.process_intent(intent, token)
             finally:
                 await self.release(workspace_id, token)
+        return processed
 
     async def claim(
         self, workspace_id: uuid.UUID, token: int

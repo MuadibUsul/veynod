@@ -242,8 +242,8 @@ class Settings(BaseSettings):
     # database (another disk, an NFS/object-storage mount). Unset = no backups.
     backup_dir: str | None = None
     backup_scheduler_enabled: bool = True
-    # Incrementals every 15 minutes keep the logical RPO at 15 minutes.
-    backup_interval_minutes: int = Field(default=15, ge=1, le=1_440)
+    # Incrementals every 60 minutes keep logical RPO tight without starving small VPS I/O.
+    backup_interval_minutes: int = Field(default=60, ge=1, le=1_440)
     backup_full_interval_hours: int = Field(default=24, ge=1, le=720)
     backup_retention_days: int = Field(default=30, ge=1, le=3_650)
     # Optional command run after each backup, e.g. "rclone copy {path} remote:ag".

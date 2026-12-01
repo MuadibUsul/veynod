@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
@@ -37,11 +38,14 @@ from app.schemas import (
     ChildTenantCreateRequest,
     CreateWorkspaceRequest,
     DelegatedRevokeRequest,
+    DocumentArchiveRequest,
     DocumentHumanUpdateRequest,
     DocumentListResponse,
     DocumentMutationResponse,
     DocumentNormalizeResponse,
     DocumentOut,
+    DocumentPurgeRequest,
+    DocumentRenameRequest,
     DocumentStatusRequest,
     DocumentTaintRequest,
     DocumentUpsertRequest,
@@ -65,6 +69,7 @@ from app.schemas import (
     IncidentNoticeRequest,
     IncidentScopeRequest,
     IncidentUpdateRequest,
+    NamespaceRegisterRequest,
     PolicyCreateRequest,
     PolicyListResponse,
     PolicyOut,
@@ -94,6 +99,7 @@ from app.schemas import (
     TenantOut,
     TenantSuspendRequest,
     TimelineListResponse,
+    TombstoneOut,
     UpdateWorkspaceRequest,
     UsageOut,
     WebhookDeliveryListResponse,
@@ -105,10 +111,12 @@ from app.schemas import (
     WorkspaceInfo,
     WorkspaceStatsResponse,
 )
+from app.schemas_blobs import BlobAttachRequest
 from app.services import addresses as address_service
 from app.services import agent_onboarding as agent_onboarding_service
 from app.services import alerts as alert_service
 from app.services import backups as backup_service
+from app.services import blobs as blob_service
 from app.services import budget as budget_service
 from app.services import exports as export_service
 from app.services import incidents as incident_service
@@ -512,6 +520,126 @@ async def deprecate_document(
     )
 
 
+@router.post(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/archive",
+    response_model=DocumentMutationResponse,
+    summary="Move a document to Trash (soft-archive)",
+)
+async def archive_document_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    body: DocumentArchiveRequest,
+    session: AsyncSession = Depends(get_db),
+) -> DocumentMutationResponse:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await services.archive_document(
+        session, principal_for_admin(workspace), doc_key, body
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/restore",
+    response_model=DocumentMutationResponse,
+    summary="Restore a document from Trash",
+)
+async def restore_document_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    body: DocumentArchiveRequest,
+    session: AsyncSession = Depends(get_db),
+) -> DocumentMutationResponse:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await services.restore_document(
+        session, principal_for_admin(workspace), doc_key, body
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/rename",
+    response_model=DocumentMutationResponse,
+    summary="Rename or move a document path",
+)
+async def rename_document_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    body: DocumentRenameRequest,
+    session: AsyncSession = Depends(get_db),
+) -> DocumentMutationResponse:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await services.rename_document(
+        session, principal_for_admin(workspace), doc_key, body
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/purge",
+    response_model=TombstoneOut,
+    summary="Permanently delete an archived document",
+)
+async def purge_document_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    body: DocumentPurgeRequest,
+    session: AsyncSession = Depends(get_db),
+) -> TombstoneOut:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await services.purge_document(
+        session, principal_for_admin(workspace), doc_key, body
+    )
+
+
+@router.get(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/blobs",
+    summary="List a document's blob attachments",
+)
+async def list_document_blobs_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.document_blobs(
+        session, principal_for_admin(workspace), doc_key
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/blobs",
+    status_code=201,
+    summary="Attach a blob to a document",
+)
+async def attach_blob_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    body: BlobAttachRequest,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.attach_blob(
+        session,
+        principal_for_admin(workspace),
+        doc_key,
+        str(body.blob_id),
+        file_name=body.file_name,
+    )
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/documents/{doc_key:path}/blobs/{blob_id}",
+    summary="Detach a blob from a document",
+)
+async def detach_blob_admin(
+    workspace_id: uuid.UUID,
+    doc_key: str,
+    blob_id: str,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.detach_blob(
+        session, principal_for_admin(workspace), doc_key, blob_id
+    )
+
+
 @router.get(
     "/workspaces/{workspace_id}/documents/{doc_key:path}/versions",
     response_model=DocumentVersionListResponse,
@@ -616,6 +744,141 @@ async def list_workspace_namespaces(
 ) -> dict:
     workspace = await services.get_workspace(session, workspace_id)
     return await address_service.list_namespaces(session, principal_for_admin(workspace))
+
+
+@router.post(
+    "/workspaces/{workspace_id}/namespaces",
+    status_code=201,
+    summary="Create / register a namespace in a workspace",
+)
+async def register_workspace_namespace(
+    workspace_id: uuid.UUID,
+    body: NamespaceRegisterRequest,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await address_service.register_namespace(
+        session,
+        principal_for_admin(workspace),
+        namespace=body.namespace,
+        purpose=body.purpose,
+        doc_type_default=body.doc_type_default,
+        write_policy=body.write_policy,
+    )
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/namespaces/{namespace}",
+    summary="Delete an empty namespace in a workspace",
+)
+async def delete_workspace_namespace(
+    workspace_id: uuid.UUID,
+    namespace: str,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await address_service.delete_namespace(
+        session, principal_for_admin(workspace), namespace
+    )
+
+
+@router.get(
+    "/workspaces/{workspace_id}/blobs",
+    summary="List binary blobs in a workspace",
+)
+async def list_workspace_blobs_admin(
+    workspace_id: uuid.UUID,
+    limit: int = Query(default=200, ge=1, le=500),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.list_blobs(
+        session, principal_for_admin(workspace), limit=limit
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/blobs",
+    status_code=201,
+    summary="Upload a binary blob to a workspace",
+)
+async def upload_workspace_blob_admin(
+    workspace_id: uuid.UUID,
+    request: Request,
+    file_name: str = Query(min_length=1, max_length=512),
+    media_type: str = Query(default="application/octet-stream", max_length=256),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    data = await request.body()
+    blob = await blob_service.create_blob(
+        session,
+        principal_for_admin(workspace),
+        data,
+        file_name=file_name,
+        media_type=media_type,
+    )
+    await session.commit()
+    return blob_service.blob_out(blob)
+
+
+@router.get(
+    "/workspaces/{workspace_id}/blobs/{blob_id}",
+    summary="Download or preview a workspace blob",
+)
+async def download_workspace_blob_admin(
+    workspace_id: uuid.UUID,
+    blob_id: str,
+    inline: bool = Query(default=False),
+    session: AsyncSession = Depends(get_db),
+) -> Response:
+    workspace = await services.get_workspace(session, workspace_id)
+    blob = await blob_service.read_blob(
+        session, principal_for_admin(workspace), blob_id
+    )
+    filename = quote(blob.file_name, safe="")
+    disposition = "inline" if inline else "attachment"
+    return Response(
+        content=blob.content or b"",
+        media_type=blob.media_type,
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{filename}",
+            "X-Content-SHA256": blob.sha256,
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.delete(
+    "/workspaces/{workspace_id}/blobs/{blob_id}",
+    summary="Delete a workspace blob",
+)
+async def delete_workspace_blob_admin(
+    workspace_id: uuid.UUID,
+    blob_id: str,
+    force: bool = Query(default=False),
+    reason: str | None = Query(default=None, max_length=4000),
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.delete_blob(
+        session, principal_for_admin(workspace), blob_id, force=force, reason=reason
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/blobs/{blob_id}/restore",
+    summary="Restore a recoverable workspace blob",
+)
+async def restore_workspace_blob_admin(
+    workspace_id: uuid.UUID,
+    blob_id: str,
+    session: AsyncSession = Depends(get_db),
+) -> dict:
+    workspace = await services.get_workspace(session, workspace_id)
+    return await blob_service.restore_blob(
+        session, principal_for_admin(workspace), blob_id
+    )
 
 
 @router.get(

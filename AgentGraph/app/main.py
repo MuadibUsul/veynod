@@ -85,6 +85,8 @@ from app.versioning import BASELINE_VERSION, LATEST_VERSION
 from app.vs_pages import COMPARISONS, render_vs_hub, render_vs_page
 
 settings = get_settings()
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 # Public origin used in search metadata. Deliberately fixed: a misconfigured
 # deployment must not publish a localhost or staging canonical URL.

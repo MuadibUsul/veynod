@@ -192,8 +192,37 @@ export interface DocumentSummary {
   tainted: boolean;
   taint_sources: TaintSource[];
   score?: number | null;
+  archived_at?: string | null;
+  archived_by?: string | null;
+  archive_reason?: string | null;
   updated_by: string;
   updated_at: string;
+}
+
+export interface BlobItem {
+  id: string;
+  sha256: string;
+  file_name: string;
+  media_type: string;
+  byte_size: number;
+  uploader: string;
+  created_at: string;
+  available: boolean;
+  broken: boolean;
+  download_url: string | null;
+}
+
+export interface BlobAttachment {
+  blob_id: string;
+  file_name: string;
+  media_type: string;
+  byte_size: number;
+  sha256: string;
+  available: boolean;
+  broken: boolean;
+  attached_at: string;
+  attached_by: string;
+  download_url: string;
 }
 
 export interface DocumentDetail extends DocumentSummary {

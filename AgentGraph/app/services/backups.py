@@ -197,8 +197,8 @@ async def _run_backup(
             "entries": entries,
         }
         manifest_bytes = json.dumps(manifest, indent=2, default=str).encode("utf-8")
-        (folder / "manifest.json").write_bytes(manifest_bytes)
-        verified = _verify_folder(folder, entries)
+        await asyncio.to_thread((folder / "manifest.json").write_bytes, manifest_bytes)
+        verified = await asyncio.to_thread(_verify_folder, folder, entries)
         as_of = min((datetime.fromisoformat(entry["as_of"]) for entry in entries),
                     default=row["started_at"])
         async with async_session_factory() as session:
@@ -260,14 +260,22 @@ async def _backup_tenant(
         data = await session.scalar(
             text("SELECT data FROM export_archives WHERE export_id = :id"), {"id": export_id}
         )
-        # The archive now lives in backup storage; the export row keeps the
-        # row-hash index the next incremental diffs against.
+        # The archive now lives in backup storage; only the newest export per
+        # tenant keeps its row-hash index for the next incremental diff.
         await session.execute(
             text("DELETE FROM export_archives WHERE export_id = :id"), {"id": export_id}
         )
+        if previous and previous.get("export_id"):
+            await session.execute(
+                text(
+                    "UPDATE exports SET row_hashes = NULL "
+                    "WHERE id = :prev_id AND purpose = 'scheduled'"
+                ),
+                {"prev_id": previous["export_id"]},
+            )
         await session.commit()
     name = f"{tenant_id}.zip"
-    (folder / name).write_bytes(data)
+    await asyncio.to_thread((folder / name).write_bytes, data)
     return {
         "tenant_id": tenant_id,
         "export_id": export_id,
@@ -340,6 +348,28 @@ async def prune_backups() -> int:
                 {"ids": list(row["ids"])},
             )
             expired += len(row["ids"])
+        # Reclaim superseded scheduled row_hashes and expired user archives so
+        # the exports table never grows without bound.
+        active_export_ids = [
+            entry["export_id"]
+            for entry in ((latest or {}).get("entries") or [])
+            if entry.get("export_id")
+        ]
+        if active_export_ids:
+            await session.execute(
+                text(
+                    "UPDATE exports SET row_hashes = NULL "
+                    "WHERE purpose = 'scheduled' AND row_hashes IS NOT NULL "
+                    "AND NOT (id = ANY(:keep_ids))"
+                ),
+                {"keep_ids": active_export_ids},
+            )
+        await session.execute(
+            text(
+                "DELETE FROM export_archives WHERE export_id IN ("
+                "SELECT id FROM exports WHERE expires_at IS NOT NULL AND expires_at < NOW())"
+            )
+        )
         await session.commit()
     return expired
 

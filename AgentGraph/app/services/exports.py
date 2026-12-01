@@ -649,17 +649,17 @@ async def _table_rows(
         where = "t.tenant_id = ANY(:tenants)"
         params["tenants"] = tenants
     elif table == "workspaces":
-        where = "CAST(t.id AS text) = ANY(:workspaces)"
+        where = "t.id = ANY(CAST(:workspaces AS uuid[]))"
         params["workspaces"] = workspaces
     else:
-        where = "CAST(t.workspace_id AS text) = ANY(:workspaces)"
+        where = "t.workspace_id = ANY(CAST(:workspaces AS uuid[]))"
         params["workspaces"] = workspaces
         if namespace is not None:
             if "namespace" in columns:
                 where += " AND t.namespace = :namespace"
                 params["namespace"] = namespace
             elif table == "document_refs":
-                where += " AND CAST(t.source_document_id AS text) = ANY(:docs)"
+                where += " AND t.source_document_id = ANY(CAST(:docs AS uuid[]))"
                 params["docs"] = document_ids or []
             elif table not in ("workspace_budgets",):
                 return []
@@ -748,7 +748,11 @@ async def _run_export(export_id: str) -> None:
                 text("SELECT row_hashes FROM exports WHERE id = :id"),
                 {"id": row["prev_export_id"]},
             )
-            previous_hashes = json.loads(gzip.decompress(blob)) if blob else {}
+            previous_hashes = (
+                await asyncio.to_thread(lambda b: json.loads(gzip.decompress(b)), blob)
+                if blob
+                else {}
+            )
 
         files: dict[str, bytes] = {}
         jsonl: dict[str, list[str]] = {}
@@ -827,7 +831,7 @@ async def _run_export(export_id: str) -> None:
         seq_from_to = (
             await session.execute(
                 text("SELECT MIN(id), MAX(id) FROM workspace_events "
-                     "WHERE CAST(workspace_id AS text) = ANY(:workspaces)"),
+                     "WHERE workspace_id = ANY(CAST(:workspaces AS uuid[]))"),
                 {"workspaces": workspaces},
             )
         ).one()
@@ -845,7 +849,22 @@ async def _run_export(export_id: str) -> None:
                 {"tenants": tenants},
             )
         ).mappings().all()
-        manifest = {
+        def _pack_archive() -> tuple[bytes, bytes, bytes, dict[str, dict[str, Any]]]:
+            file_digests = {
+                name: {"sha256": _sha(content), "bytes": len(content)}
+                for name, content in sorted(files.items())
+            }
+            manifest_doc = {**manifest_base, "files": file_digests}
+            m_bytes = json.dumps(manifest_doc, ensure_ascii=False, indent=2).encode("utf-8")
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", m_bytes)
+                for name, content in sorted(files.items()):
+                    archive.writestr(name, content)
+            compressed_hashes = gzip.compress(_dumps(hashes).encode("utf-8"))
+            return buf.getvalue(), m_bytes, compressed_hashes, file_digests
+
+        manifest_base = {
             "format": FORMAT,
             "export_id": export_id,
             "kind": row["kind"],
@@ -872,16 +891,8 @@ async def _run_export(export_id: str) -> None:
             "counts": counts,
             "deleted": len(deleted),
             "documents": documents_manifest,
-            "files": {name: {"sha256": _sha(data), "bytes": len(data)}
-                      for name, data in sorted(files.items())},
         }
-        manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("manifest.json", manifest_bytes)
-            for name, data in sorted(files.items()):
-                archive.writestr(name, data)
-        data = buffer.getvalue()
+        data, manifest_bytes, compressed_hashes, _ = await asyncio.to_thread(_pack_archive)
         await session.execute(
             text("INSERT INTO export_archives (export_id, data) VALUES (:id, :data)"),
             {"id": export_id, "data": data},
@@ -897,7 +908,7 @@ async def _run_export(export_id: str) -> None:
              "manifest": _sha(manifest_bytes),
              "counts": json.dumps({**counts, "documents": len(documents_manifest),
                                    "deleted": len(deleted)}),
-             "hashes": gzip.compress(_dumps(hashes).encode("utf-8")),
+             "hashes": compressed_hashes,
              "size": len(data),
              "expires": _now() + timedelta(days=settings.export_retention_days)},
         )
