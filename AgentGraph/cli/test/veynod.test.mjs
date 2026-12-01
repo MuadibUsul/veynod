@@ -488,3 +488,70 @@ test("the sign-in names the installation, and a board that does not know the fie
   assert.equal(bodies[0].client_instance_id, "inst-0001-abcd");
   assert.equal("client_instance_id" in bodies[1], false);
 });
+
+test("VERSION matches package.json", async () => {
+  const { VERSION } = await import("../bin/veynod.mjs");
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(VERSION, pkg.version);
+});
+
+test("Windows schtasks EPERM falls back to per-user Startup folder", async () => {
+  const { applyServicePlan, windowsStartupPath } = await import("../bin/veynod.mjs");
+  const root = mkdtempSync(join(tmpdir(), "veynod-win-fallback-"));
+  const launcher = join(root, "veynod-hub.vbs");
+  const appData = join(root, "AppData");
+  const spawned = [];
+  const plan = {
+    files: [{ path: launcher, content: 'WScript.Echo "hub"\r\n' }],
+    commands: [
+      ["schtasks", "/Create", "/TN", "VeynodHub", "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", `wscript.exe //B //Nologo "${launcher}"`, "/F"],
+      ["schtasks", "/Run", "/TN", "VeynodHub"],
+    ],
+    remove: [],
+    notes: [],
+  };
+  const code = applyServicePlan(plan, "install", {
+    os: "win32",
+    env: { APPDATA: appData },
+    home: root,
+    exec: () => { throw Object.assign(new Error("spawnSync schtasks EPERM"), { code: "EPERM" }); },
+    spawner: (cmd, args) => { spawned.push([cmd, ...args]); return { unref() {} }; },
+  });
+  assert.equal(code, 0);
+  const startupFile = windowsStartupPath("VeynodHub", { env: { APPDATA: appData }, home: root });
+  assert.equal(existsSync(startupFile), true);
+  assert.equal(readFileSync(startupFile, "utf8"), 'WScript.Echo "hub"\r\n');
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0][0], "wscript.exe");
+});
+
+test("isHubRunning detects live worker lock PIDs", async () => {
+  const { acquireLock, isHubRunning } = await import("../bin/up.mjs");
+  const home = mkdtempSync(join(tmpdir(), "veynod-hub-alive-"));
+  const config = { run_tasks: true, identities: [{ role: "computer", agent_id: "box-1", key_file: join(home, "k") }] };
+  assert.equal(isHubRunning(config, { home, alive: () => true }), false);
+  const release = acquireLock("box-1", { home, pid: 12345, alive: () => false });
+  assert.equal(isHubRunning(config, { home, alive: (pid) => pid === 12345 }), true);
+  assert.equal(isHubRunning(config, { home, alive: () => false }), false);
+  release();
+  assert.equal(isHubRunning(config, { home, alive: () => true }), false);
+});
+
+test("stopStaleHubs terminates old identity lock PIDs and keeps active ones", async () => {
+  const { acquireLock, stopStaleHubs } = await import("../bin/up.mjs");
+  const home = mkdtempSync(join(tmpdir(), "veynod-stale-hub-"));
+  acquireLock("desktop-7", { home, pid: 1111, alive: () => false });
+  const keepRelease = acquireLock("desktop-8", { home, pid: 2222, alive: () => false });
+  const killed = [];
+  const stopped = stopStaleHubs([{ agent_id: "desktop-8" }], {
+    home,
+    alive: (pid) => pid === 1111 || pid === 2222,
+    kill: (pid) => killed.push(pid),
+    self: 9999,
+  });
+  assert.deepEqual(stopped, [1111]);
+  assert.deepEqual(killed, [1111]);
+  assert.equal(existsSync(join(home, ".veynod", "hub-desktop-7.lock")), false);
+  assert.equal(existsSync(join(home, ".veynod", "hub-desktop-8.lock")), true);
+  keepRelease();
+});
