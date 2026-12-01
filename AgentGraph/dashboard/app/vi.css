@@ -1276,6 +1276,135 @@ button.lin-row:hover {
   max-width: 1120px;
 }
 
+/* Calm single-row status header + segmented tabs for the Loop page. */
+.loop-vitals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.loop-vital {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ds-text-primary);
+}
+
+.loop-vital b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.loop-vital small {
+  color: var(--ds-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.loop-vital-k {
+  color: var(--ds-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.loop-vital-btn {
+  padding: 3px 9px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.loop-vital-btn:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.loop-vital-spark {
+  margin-left: auto;
+}
+
+.loop-vital-spark .flow-spark {
+  width: 68px;
+  height: 18px;
+}
+
+.loop-needs-card {
+  margin-bottom: 14px;
+}
+
+.loop-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 14px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  width: fit-content;
+}
+
+.loop-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font: 500 13px/20px var(--ds-font-body);
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.loop-tab:hover {
+  color: var(--ds-text-primary);
+}
+
+.loop-tab.active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ds-text-primary);
+}
+
+.loop-tab-count {
+  font-size: 11px;
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-tab.active .loop-tab-count {
+  color: var(--ds-text-secondary, var(--ds-text-muted));
+}
+
+.loop-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.loop-tab-dot.amber {
+  background: var(--ds-status-warning, #f59e0b);
+}
+
+@media (max-width: 900px) {
+  .loop-vital-spark {
+    margin-left: 0;
+  }
+}
+
 /* What needs you, and how the loop runs, side by side. */
 .loop-pair {
   display: grid;
@@ -1816,7 +1945,7 @@ a.button.small {
 
 .flow-lane-main {
   display: grid;
-  grid-template-columns: 14px minmax(160px, 220px) minmax(120px, 1fr) minmax(0, 240px) minmax(0, 280px);
+  grid-template-columns: 14px minmax(180px, 260px) minmax(140px, 1fr) minmax(0, 300px);
   align-items: center;
   gap: 14px;
   flex: 1 1 auto;

@@ -161,31 +161,40 @@ export function Pipeline({
       .filter((lane) => !stuckOnly || (lane.stuck !== null && age(lane.stuck.since) > STUCK_MS));
   }, [overview.lanes, query, stuckOnly]);
 
+  const activeStates = useMemo(
+    () => STATES.filter((state) => lanes.some((lane) => (lane.counts[state] ?? 0) > 0)),
+    [lanes],
+  );
+
   return (
     <section className="lin-list flow-lanes" aria-label={t("Pipeline")}>
       <div className="lin-group flow-head">
         <i className={`lamp ${live ? "cyan" : ""}`} title={live ? t("Live") : t("Reconnecting")} />
         {t("Pipeline")}
-        <span className="lin-count">{t("{open} open · what needs you first", { open: String(overview.open) })}</span>
+        <span className="lin-count">{t("{open} open", { open: String(overview.open) })}</span>
         <span className="flow-tools">
           <label className="flow-switch">
             <input type="checkbox" checked={stuckOnly} onChange={(event) => setStuckOnly(event.target.checked)} />
-            {t("Only what is stuck")}
+            {t("Stuck only")}
           </label>
           <input className="flow-search" value={query} onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("Find a task, agent or computer")} aria-label={t("Find a task, agent or computer")} />
+            placeholder={t("Filter…")} aria-label={t("Find a task, agent or computer")} />
           <button type="button" className="button ghost small" onClick={onOpenArchive}>{t("Archive")}</button>
         </span>
       </div>
-      <div className="flow-legend" aria-hidden="true">
-        {STATES.map((state) => <span key={state}><i className={`flow-dot st-${state}`} />{t(STATE_LABEL[state])}</span>)}
-      </div>
+      {activeStates.length > 0 && (
+        <div className="flow-legend" aria-hidden="true">
+          {activeStates.map((state) => <span key={state}><i className={`flow-dot st-${state}`} />{t(STATE_LABEL[state])}</span>)}
+        </div>
+      )}
       {lanes.length === 0 && (
         <div className="lin-row quiet"><span className="lin-title">{query || stuckOnly ? t("Nothing matches.") : t("No work yet.")}</span></div>
       )}
       {lanes.map((lane) => {
         const expanded = open === lane.lane_id || Boolean(query.trim());
         const counts = STATES.filter((state) => lane.counts[state]);
+        const breakdown = counts.map((state) => `${t(STATE_LABEL[state])} ${lane.counts[state]}`).join(" · ");
+        const doneCount = lane.counts.done ?? 0;
         return (
           <div key={lane.lane_id} className={`flow-lane-wrap${expanded ? " open" : ""}`}>
             <div className="flow-lane">
@@ -194,14 +203,10 @@ export function Pipeline({
                 <span className="flow-caret" aria-hidden="true">{expanded ? "⌄" : "›"}</span>
                 <span className="flow-name">
                   <b>{laneTitle(lane, t)}</b>
-                  <small>{t(KIND_LABEL[lane.kind])} · {lane.kind === "diagram" ? t("{n} chunks", { n: String(lane.total) })
-                    : t("{n} tasks", { n: String(lane.total) })}</small>
+                  <small>{doneCount}/{lane.total} · {t(KIND_LABEL[lane.kind])}</small>
                 </span>
-                <span className="flow-stack" aria-hidden="true">
+                <span className="flow-stack" title={breakdown} aria-label={breakdown}>
                   {counts.map((state) => <i key={state} className={`st-${state}`} style={{ flexGrow: lane.counts[state] }} />)}
-                </span>
-                <span className="flow-counts">
-                  {counts.map((state) => `${t(STATE_LABEL[state])} ${lane.counts[state]}`).join(" · ")}
                 </span>
                 <span className="flow-stuck">
                   {lane.stuck ? (
@@ -261,17 +266,26 @@ function lastAction(agent: FlowAgent, t: (key: string, vars?: Record<string, str
 
 export function Roster({ agents }: { agents: FlowAgent[] }) {
   const { t } = useI18n();
-  const online = agents.filter((agent) => agent.presence.online).length;
+  const [showOffline, setShowOffline] = useState(false);
+  const active = agents.filter((agent) => agent.presence.online || agent.holding.length > 0);
+  const offlineCount = agents.length - active.length;
+  const shown = showOffline || active.length === 0 ? agents : active;
   return (
     <section className="lin-list" aria-label={t("Agents")}>
       <div className="lin-group">
-        <i className={`lamp ${online ? "green" : ""}`} />
+        <i className={`lamp ${active.length ? "green" : ""}`} />
         {t("Agents")}
-        <span className="lin-count">{agents.length} · {online} {t("online")}</span>
-        <span className="flow-aside">{t("Connected directly; a computer's seats are under Computers")}</span>
+        <span className="lin-count">{active.length}/{agents.length} {t("online")}</span>
+        {offlineCount > 0 && active.length > 0 && (
+          <span className="flow-aside">
+            <button type="button" className="button ghost small" onClick={() => setShowOffline((v) => !v)}>
+              {showOffline ? t("Hide offline") : t("Show offline ({n})", { n: String(offlineCount) })}
+            </button>
+          </span>
+        )}
       </div>
       {agents.length === 0 && <div className="lin-row quiet"><span className="lin-title">{t("No agent has connected yet.")}</span></div>}
-      {agents.map((agent) => (
+      {shown.map((agent) => (
         <div key={agent.agent_id} className="lin-row roster-row">
           <AgentFace id={agent.agent_id} role={agent.role} asleep={!agent.presence.online} size={26} />
           <span className="roster-name">
