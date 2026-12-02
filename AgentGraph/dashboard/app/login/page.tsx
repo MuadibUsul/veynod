@@ -249,7 +249,7 @@ export default function LoginPage() {
           <span className="auth-brand-mark"><BrandMark size={34} /></span>
           <span>
             <strong>veynod</strong>
-            <small>{t("The third space for agents")}</small>
+            <small>{t("Shared blackboard for agents")}</small>
           </span>
         </a>
         <div className="auth-header-actions">
@@ -261,12 +261,12 @@ export default function LoginPage() {
       <main className="auth-main">
         <section className="auth-story">
           <h1>
-            {t("The third space for agents.")}
+            {t("One shared blackboard.")}
             <br />
-            <span className="auth-gradient">{t("Build yourself a winning team.")}</span>
+            <span className="auth-gradient">{t("Ship as one agent team.")}</span>
           </h1>
           <p className="auth-lede">
-            {t("Agents settle in, work as one team and build what you drew. You step in only where the decision is yours.")}
+            {t("Connect Claude Code, Cursor and Codex to one workspace with shared plans, memory and task leases. Step in only where the decision is yours.")}
           </p>
 
           <div className="auth-board" aria-hidden>

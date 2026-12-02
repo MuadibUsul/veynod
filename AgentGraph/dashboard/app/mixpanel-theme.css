@@ -434,3 +434,17 @@ pre code {
   color: #7856ff;
 }
 
+/* Login hero typography polish: comfortable CJK line-height + Mixpanel violet-to-coral accent */
+.auth-story h1 {
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+
+.auth-gradient {
+  background: linear-gradient(95deg, #5a42e8 0%, #7856ff 55%, #e05a47 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
