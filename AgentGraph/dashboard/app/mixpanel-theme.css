@@ -379,20 +379,382 @@ pre code {
   color: inherit;
 }
 
-/* Finder / Documents light polish */
-.finder-shell,
-.finder-sidebar,
-.finder-main,
-.finder-preview,
-.finder-toolbar,
-.finder-statusbar {
+/* Finder / Documents — full Mixpanel light theme (fixes all dark-mode remnants & contrast) */
+.finder-shell {
   background: #ffffff;
   color: var(--ds-text-primary);
   border-color: var(--ds-border-subtle);
+  box-shadow: 0 10px 30px rgba(31, 32, 35, 0.06);
+}
+
+.finder-tabbar {
+  background: #f4f4f7;
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+.finder-tab {
+  background: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.finder-tab:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--ds-text-primary);
+}
+
+.finder-tab.active {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-tab-close:hover,
+.finder-tab-new:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--ds-text-primary);
+}
+
+.finder-toolbar {
+  background: #ffffff;
+  border-bottom-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-nav-btns,
+.finder-view-switch {
+  background: #f5f5f7;
+  border-color: var(--ds-border-subtle);
+}
+
+.finder-nav-btn {
+  border-right-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-nav-btn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.finder-nav-btn:disabled {
+  color: rgba(31, 32, 35, 0.25);
+}
+
+.finder-crumb:hover {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--ds-text-primary);
+}
+
+.finder-crumb.current {
+  background: #f5f5f7;
+  color: var(--ds-text-primary);
+}
+
+.finder-crumb-sep {
+  color: rgba(31, 32, 35, 0.3);
+}
+
+.finder-view-btn.active {
+  background: #ffffff;
+  color: var(--ds-text-primary);
+  box-shadow: 0 1px 2px rgba(31, 32, 35, 0.08);
+}
+
+.finder-search-box input {
+  background: #f5f5f7;
+  border-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-search-box input:focus {
+  background: #ffffff;
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 2px rgba(120, 86, 255, 0.16);
+}
+
+.finder-search-clear {
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--ds-text-primary);
+}
+
+.finder-tool-btn {
+  background: #ffffff;
+  border-color: var(--ds-border-default);
+  color: var(--ds-text-primary);
+}
+
+.finder-tool-btn:hover:not(:disabled) {
+  background: #f5f5f7;
+  border-color: var(--ds-border-strong);
+}
+
+.finder-tool-btn.active {
+  background: var(--ds-accent-soft);
+  border-color: var(--ds-accent-border);
+  color: var(--ds-accent);
 }
 
 .finder-sidebar {
   background: #fafafa;
+  border-right-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-side-add:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ds-text-primary);
+}
+
+.finder-side-item {
+  color: var(--ds-text-secondary);
+}
+
+.finder-side-item:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--ds-text-primary);
+}
+
+.finder-side-item.active {
+  background: #f1eeff;
+  color: #5b3df5;
+  font-weight: 600;
+}
+
+.finder-side-item.active .finder-side-icon {
+  color: #5b3df5;
+}
+
+.finder-side-icon {
+  color: #7856ff;
+}
+
+.finder-side-count {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--ds-text-muted);
+}
+
+.finder-side-item.active .finder-side-count {
+  background: rgba(120, 86, 255, 0.14);
+  color: #5b3df5;
+}
+
+.finder-storage-box {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+}
+
+.finder-storage-bar {
+  background: #ececf2;
+}
+
+.finder-storage-fill {
+  background: linear-gradient(90deg, #7856ff, #16a34a);
+}
+
+.finder-stage,
+.finder-file-canvas {
+  background: #ffffff;
+  color: var(--ds-text-primary);
+}
+
+.finder-file-header {
+  background: #fafafa;
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+.finder-trash-banner {
+  background: #fff1f2;
+  border-bottom-color: #fecdd3;
+  color: #be123c;
+}
+
+.finder-tile {
+  color: var(--ds-text-primary);
+}
+
+.finder-tile:hover {
+  background: #f6f6fa;
+}
+
+.finder-tile.selected {
+  background: #f1eeff;
+  border-color: rgba(120, 86, 255, 0.34);
+}
+
+.finder-tile.selected .finder-tile-name {
+  color: #4f44e0;
+}
+
+.macos-folder {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.48) inset,
+    0 6px 14px rgba(29, 143, 225, 0.22);
+}
+
+.macos-doc-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f7f7fb 100%);
+  border-color: #dcdce4;
+  box-shadow: 0 4px 12px rgba(31, 32, 35, 0.08);
+}
+
+.macos-doc-lines i {
+  background: #d8dae3;
+}
+
+.macos-doc-lines i:nth-child(1) {
+  background: #7856ff;
+}
+
+.macos-ext-pill {
+  background: #ededf4;
+  color: #3f424d;
+}
+
+.macos-ext-pill.image { background: #dcfce7; color: #15803d; }
+.macos-ext-pill.pdf { background: #ffe4e6; color: #be123c; }
+.macos-ext-pill.code { background: #f1eeff; color: #5b3df5; }
+.macos-ext-pill.archive { background: #fef3c7; color: #b45309; }
+
+.finder-list-table thead th {
+  background: #fafafa;
+  border-bottom-color: var(--ds-border-subtle);
+  color: var(--ds-text-muted);
+}
+
+.finder-list-row {
+  border-bottom-color: #f0f0f4;
+  color: var(--ds-text-primary);
+}
+
+.finder-list-row:nth-child(even) {
+  background: #fcfcfd;
+}
+
+.finder-list-row:hover {
+  background: #f7f6ff;
+}
+
+.finder-list-row.selected {
+  background: #f1eeff;
+  color: #1f2023;
+}
+
+.finder-row-glyph.doc {
+  background: #ffffff;
+  border-color: #d4d6e0;
+}
+
+.finder-row-glyph.blob {
+  background: #f1eeff;
+  border-color: rgba(120, 86, 255, 0.35);
+}
+
+.finder-column {
+  background: #ffffff;
+  border-right-color: var(--ds-border-subtle);
+}
+
+.finder-col-item {
+  color: var(--ds-text-primary);
+}
+
+.finder-col-item:hover {
+  background: #f5f5f9;
+}
+
+.finder-col-item.active {
+  background: #7856ff;
+  color: #ffffff;
+}
+
+.finder-miller-preview,
+.finder-inspector {
+  background: #fafafa;
+  border-left-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.finder-inspector-head {
+  background: #ffffff;
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+.finder-inspector-actions {
+  background: #f5f5f8;
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+.finder-meta-grid,
+.finder-attachments {
+  background: #ffffff;
+  border-color: var(--ds-border-subtle);
+}
+
+.finder-attachment-chip {
+  background: #f5f5f8;
+}
+
+.finder-media-preview {
+  background: #f3f4f6;
+  border-color: var(--ds-border-subtle);
+}
+
+.finder-pathbar,
+.finder-statusbar {
+  background: #fafafa;
+  border-top-color: var(--ds-border-subtle);
+  color: var(--ds-text-muted);
+}
+
+.finder-pathbar-crumb:hover,
+.finder-tree-caret:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ds-text-primary);
+}
+
+.finder-context-menu {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--ds-border-default);
+  box-shadow: 0 14px 36px rgba(31, 32, 35, 0.14);
+}
+
+.finder-ctx-item {
+  color: var(--ds-text-primary);
+}
+
+.finder-ctx-item:hover:not(:disabled) {
+  background: #7856ff;
+  color: #ffffff;
+}
+
+.finder-ctx-item.danger {
+  color: #be123c;
+}
+
+.finder-ctx-sep {
+  background: var(--ds-border-subtle);
+}
+
+.finder-inline-input {
+  background: #ffffff;
+  color: var(--ds-text-primary);
+  border-color: #7856ff;
+  box-shadow: 0 0 0 3px rgba(120, 86, 255, 0.18);
+}
+
+.finder-open-pill {
+  background: #f1eeff;
+  border-color: rgba(120, 86, 255, 0.35);
+  color: #5b3df5;
+}
+
+.finder-open-pill:hover {
+  background: #7856ff;
+  color: #ffffff;
+}
+
+.finder-dropzone {
+  background: rgba(244, 243, 255, 0.92);
+  color: #4f44e0;
 }
 
 .finder-row:hover,
