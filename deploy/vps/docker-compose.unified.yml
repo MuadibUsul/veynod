@@ -197,6 +197,8 @@ services:
       KERNEL_RUNTIME_TOKEN: ${KERNEL_RUNTIME_TOKEN:-}
       EVENT_DISPATCH_ENABLED: "true"
       INTERNAL_VIEWS_ENABLED: "false"
+      PADDLE_ENV: ${PADDLE_ENV:-production}
+      PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-live_e63b0d2d97ddb78eeb1c52fc0f4}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ${BACKUP_HOST_DIR:-./backups/agentgraph}:/backups

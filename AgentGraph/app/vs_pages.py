@@ -588,6 +588,7 @@ def _page_shell(
     zh = lang == "zh"
     home_href = "/zh/" if zh else "/"
     docs_href = "/zh/docs/quickstart/" if zh else "/docs/quickstart/"
+    pricing_href = "/zh/pricing/" if zh else "/pricing/"
     vs_href = "/zh/vs/" if zh else "/vs/"
     switch_href = en_path if zh else zh_path
     switch_label = "English" if zh else "中文"
@@ -728,6 +729,7 @@ footer .footer-meta a {{ color: rgba(255,255,255,.82); }}
     <a class="brand" href="{home_href}">Veynod</a>
     <nav class="nav" aria-label="Main navigation">
       <a class="hide-sm" href="{home_href}">{"首页" if zh else "Home"}</a>
+      <a href="{pricing_href}">{"定价" if zh else "Pricing"}</a>
       <a href="{vs_href}">{"工具对比" if zh else "Compare"}</a>
       <a href="{docs_href}">{"文档" if zh else "Docs"}</a>
       <a class="hide-sm" href="/demo/">{"在线演示" if zh else "Live demo"}</a>

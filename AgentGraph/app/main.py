@@ -76,6 +76,7 @@ from app.integration_pages import (
 from app.legal_pages import render_legal_page
 from app.mcp_server.server import create_http_app, mcp
 from app.middleware import RequestContextMiddleware
+from app.pricing_page import render_pricing_page
 from app.protocol_middleware import ProtocolMiddleware
 from app.root_page import ROOT_PRIMITIVES, render_root_page
 from app.seo_geo import llms_full, llms_index, mcp_reference
@@ -577,6 +578,7 @@ async def sitemap_xml() -> Response:
         ("/terms/", "/zh/terms/"),
         ("/privacy/", "/zh/privacy/"),
         ("/refunds/", "/zh/refunds/"),
+        ("/pricing/", "/zh/pricing/"),
     ]
     for item in COMPARISONS:
         pairs.append((f"/vs/{item.slug}/", f"/zh/vs/{item.slug}/"))
@@ -1206,6 +1208,47 @@ def _register_legal_routes() -> None:
 
 
 _register_legal_routes()
+
+
+def _serve_pricing(request: Request, lang: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"pricing:{lang}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        rendered = render_pricing_page(
+            lang=lang,
+            has_console=has_console,
+            paddle_client_token=settings.paddle_client_token,
+            paddle_env=settings.paddle_env,
+        )
+        page = _store_page(key, rendered)
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/pricing/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+@app.api_route("/pricing", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_en_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/pricing/", status_code=308)
+
+
+@app.api_route("/pricing/", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_en(request: Request) -> Response:
+    return _serve_pricing(request, "en")
+
+
+@app.api_route("/zh/pricing", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_zh_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/zh/pricing/", status_code=308)
+
+
+@app.api_route("/zh/pricing/", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_zh(request: Request) -> Response:
+    return _serve_pricing(request, "zh")
 
 
 @app.api_route("/demo", methods=["GET", "HEAD"], include_in_schema=False)

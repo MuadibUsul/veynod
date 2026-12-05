@@ -571,6 +571,10 @@ class Settings(BaseSettings):
             return self.pro_max_documents, self.pro_max_slots
         return self.developer_max_documents, self.developer_max_slots
 
+    # --------------------------------------------------------------- paddle
+    paddle_client_token: str = "live_e63b0d2d97ddb78eeb1c52fc0f4"
+    paddle_env: Literal["sandbox", "production"] = "production"
+
 
 @lru_cache
 def get_settings() -> Settings:
