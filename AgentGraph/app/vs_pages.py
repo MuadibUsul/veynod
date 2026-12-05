@@ -711,6 +711,12 @@ footer h3 {{ font-size: 12px; text-transform: uppercase; letter-spacing: .06em; 
 footer nav {{ display: flex; flex-direction: column; gap: 8px; }}
 footer nav a {{ color: rgba(255,255,255,.88); }}
 footer nav a:hover {{ color: #fff; text-decoration: underline; text-underline-offset: 3px; }}
+footer .footer-meta {{
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between;
+  gap: 12px 24px; padding-top: 20px; margin-top: 8px;
+  border-top: 1px solid rgba(255,255,255,.14); font-size: 13px; color: rgba(255,255,255,.68);
+}}
+footer .footer-meta a {{ color: rgba(255,255,255,.82); }}
 @media (max-width: 680px) {{
   .nav .hide-sm {{ display: none; }}
 }}

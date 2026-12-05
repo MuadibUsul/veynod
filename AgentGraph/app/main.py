@@ -73,6 +73,7 @@ from app.integration_pages import (
     render_integration_page,
     render_integrations_hub,
 )
+from app.legal_pages import render_legal_page
 from app.mcp_server.server import create_http_app, mcp
 from app.middleware import RequestContextMiddleware
 from app.protocol_middleware import ProtocolMiddleware
@@ -573,6 +574,9 @@ async def sitemap_xml() -> Response:
         ("/docs/", "/zh/docs/"),
         ("/vs/", "/zh/vs/"),
         ("/integrations/", "/zh/integrations/"),
+        ("/terms/", "/zh/terms/"),
+        ("/privacy/", "/zh/privacy/"),
+        ("/refunds/", "/zh/refunds/"),
     ]
     for item in COMPARISONS:
         pairs.append((f"/vs/{item.slug}/", f"/zh/vs/{item.slug}/"))
@@ -1161,6 +1165,47 @@ async def integration_detail_zh_redirect(slug: str) -> RedirectResponse:
 @app.api_route("/zh/integrations/{slug}/", methods=["GET", "HEAD"], include_in_schema=False)
 async def integration_detail_zh(request: Request, slug: str) -> Response:
     return _serve_integration(request, "zh", slug)
+
+
+def _serve_legal(request: Request, lang: str, slug: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"legal:{lang}:{slug}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        rendered = render_legal_page(slug, lang=lang, has_console=has_console)
+        if rendered is None:
+            return _not_found_page(request) or HTMLResponse("Not found", status_code=404)
+        page = _store_page(key, rendered)
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/{slug}/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+def _register_legal_routes() -> None:
+    for slug in ("terms", "privacy", "refunds"):
+        async def _redirect_en(target: str = f"/{slug}/") -> RedirectResponse:
+            return RedirectResponse(url=target, status_code=308)
+
+        async def _page_en(request: Request, s: str = slug) -> Response:
+            return _serve_legal(request, "en", s)
+
+        async def _redirect_zh(target: str = f"/zh/{slug}/") -> RedirectResponse:
+            return RedirectResponse(url=target, status_code=308)
+
+        async def _page_zh(request: Request, s: str = slug) -> Response:
+            return _serve_legal(request, "zh", s)
+
+        app.add_api_route(f"/{slug}", _redirect_en, methods=["GET", "HEAD"], include_in_schema=False)
+        app.add_api_route(f"/{slug}/", _page_en, methods=["GET", "HEAD"], include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}", _redirect_zh, methods=["GET", "HEAD"], include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}/", _page_zh, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+_register_legal_routes()
 
 
 @app.api_route("/demo", methods=["GET", "HEAD"], include_in_schema=False)

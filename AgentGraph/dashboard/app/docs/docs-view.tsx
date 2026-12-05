@@ -110,6 +110,23 @@ function DocsShell({ slug, lang }: { slug: string; lang: DocsLang }) {
               <p><a href={href("introduction")}>{t("Back to the docs home")}</a></p>
             </article>
           )}
+          <footer className="docs-footer" aria-label={lang === "zh" ? "法律与支持" : "Legal & Support"}>
+            <div className="docs-footer-links">
+              <a href={lang === "zh" ? "/zh/terms/" : "/terms/"}>
+                {lang === "zh" ? "服务条款" : "Terms of Service"}
+              </a>
+              <a href={lang === "zh" ? "/zh/privacy/" : "/privacy/"}>
+                {lang === "zh" ? "隐私政策" : "Privacy Policy"}
+              </a>
+              <a href={lang === "zh" ? "/zh/refunds/" : "/refunds/"}>
+                {lang === "zh" ? "退款政策" : "Refund Policy"}
+              </a>
+              <a href="mailto:contact@mosiken.org">contact@mosiken.org</a>
+            </div>
+            <div className="docs-footer-meta">
+              Mosiken LLC · 30 N Gould St Ste R, Sheridan, WY 82801, USA
+            </div>
+          </footer>
         </main>
       </div>
     </div>

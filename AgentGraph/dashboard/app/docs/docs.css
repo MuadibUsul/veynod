@@ -360,6 +360,36 @@ html:has(.docs-shell) {
   }
 }
 
+.docs-footer {
+  max-width: 78ch;
+  margin: var(--ds-space-12) auto 0;
+  padding-top: var(--ds-space-6);
+  border-top: 1px solid var(--ds-border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ds-space-3) var(--ds-space-6);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-text-muted);
+}
+
+.docs-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-4);
+}
+
+.docs-footer-links a {
+  color: var(--ds-text-secondary);
+  text-decoration: none;
+}
+
+.docs-footer-links a:hover {
+  color: var(--ds-text-primary);
+  text-decoration: underline;
+}
+
 @media (max-width: 860px) {
   .docs-header {
     gap: var(--ds-space-3);

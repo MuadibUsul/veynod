@@ -494,7 +494,7 @@
   }
   footer .wrap {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 32px;
     padding: 48px 44px;
     border-radius: 24px;
@@ -507,6 +507,19 @@
   footer nav { display: grid; gap: 9px; }
   footer a { color: rgba(255, 255, 255, .88); font-size: 14px; width: fit-content; transition: color .2s var(--ease); }
   footer a:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+  footer .footer-meta {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding-top: 20px;
+    margin-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, .14);
+    font-size: 13px;
+    color: rgba(255, 255, 255, .68);
+  }
+  footer .footer-meta a { font-size: 13px; color: rgba(255, 255, 255, .82); }
 
   .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
   .js .reveal.in { opacity: 1; transform: none; }

@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from typing import Any
 
-TEMPLATES_URL = "https://github.com/MuadibUsul/veynod/tree/main/templates"
+TEMPLATES_URL = "https://github.com/veynod/veynod/tree/main/templates"
 
 FALLBACK_DOCS = [
     {"title": "Welcome to Veynod", "namespace": "default", "verification_status": "DRAFT",
@@ -141,5 +141,6 @@ th{{text-align:left;color:#797979;font-weight:600;padding:0 8px 10px 0}} td{{bor
 <div class="grid"><section class="section"><h2>Documents</h2>{doc_cards}</section>
 <section class="section"><h2>Tasks</h2><table><thead><tr><th>Work</th><th>Status</th><th>Role</th><th>Owner</th></tr></thead><tbody>{task_rows}</tbody></table></section></div>
 <p class="footer">A snapshot of the <code>{html.escape(workspace_name)}</code> workspace. Read-only: nothing here can be edited.
-Templates live in <a href="{TEMPLATES_URL}">github.com/MuadibUsul/veynod/templates</a>.</p>
+Templates live in <a href="{TEMPLATES_URL}">github.com/veynod/veynod/templates</a>.<br>
+Operated by Mosiken LLC · <a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/refunds/">Refunds</a> · <a href="mailto:contact@mosiken.org">contact@mosiken.org</a></p>
 </main></body></html>"""
