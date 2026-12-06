@@ -1568,7 +1568,7 @@ export default function ConsolePage() {
           </nav>
         )}
 
-        {(!sessionMode || workspaces.length > 1) ? (
+        {(!sessionMode || workspaces.length > 1) && (
           <>
             <div className="sidebar-head">
               <span>{t("Workspaces")}</span>
@@ -1634,26 +1634,6 @@ export default function ConsolePage() {
               ))}
             </nav>
           </>
-        ) : (
-          selectedWorkspace && (
-            <div className="sidebar-ws-compact">
-              <span className="workspace-stats">
-                {t("{docs} docs · {tasks} tasks", {
-                  docs: formatNumber(selectedWorkspace.documents),
-                  tasks: formatNumber(selectedWorkspace.tasks),
-                })}
-              </span>
-              <span className="workspace-tier">
-                {selectedWorkspace.tier === "advanced"
-                  ? "Advanced"
-                  : selectedWorkspace.tier === "pro"
-                    ? t("Pro")
-                    : selectedWorkspace.tier === "free"
-                      ? t("Free")
-                      : "Starter"}
-              </span>
-            </div>
-          )
         )}
 
         {sessionMode && sessionToken && selectedWorkspace && (
