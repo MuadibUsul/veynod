@@ -959,11 +959,174 @@ pre code {
   box-shadow: 0 2px 8px rgba(31, 32, 35, 0.03);
 }
 
-.federation-view :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
-.deploy-form :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+/* Low-entropy Federation shell & unified workspace controls */
+.fed-shell-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fed-shell-bar .federation-zones,
+.federation-view .segmented {
+  background: #f2f3f7;
+  border: 1px solid #e2e4ec;
+  box-shadow: none;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.fed-shell-bar .federation-zones button,
+.federation-view .segmented button {
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #525663;
+}
+
+.fed-shell-bar .federation-zones button.active,
+.federation-view .segmented button.active {
+  background: #ffffff;
+  color: #1f2023;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(31, 32, 35, 0.09);
+}
+
+.fed-id-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #dfe2ec;
+  background: #ffffff;
+  color: #1f2023;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fed-id-chip:hover {
+  border-color: #7856ff;
+  background: #faf9ff;
+}
+
+.fed-venue-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .fed-venue-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fed-fold {
+  background: #ffffff;
+  border: 1px solid #e6e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.fed-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3f424d;
+  background: #fafafc;
+}
+
+.fed-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fed-fold > summary::after {
+  content: "▾";
+  color: #797d8a;
+  font-size: 12px;
+}
+
+.fed-fold[open] > summary {
+  border-bottom: 1px solid #eceef4;
+}
+
+.fed-fold[open] > summary::after {
+  content: "▴";
+}
+
+.fed-inline-wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #fffbeb;
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fed-listing-drawer,
+.fed-direct-hit {
+  background: #faf9ff;
+  border-bottom: 1px solid #e8e6f6;
+}
+
+.skills-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.federation-chat {
+  min-height: 210px;
+}
+
+.fed-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #eef0f5;
+  background: #fafafc;
+  font-size: 12px;
+}
+
+.federation-compose {
+  align-items: center;
+  padding: 10px 14px;
+  background: #fafafc;
+}
+
+.federation-compose textarea {
+  min-height: 36px;
+  max-height: 120px;
+  padding: 7px 12px;
+  border-radius: 18px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.federation-view :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea),
+.deploy-form :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
   background: #ffffff;
   border-color: #d4d6e0;
   color: #1f2023;
+  box-shadow: 0 1px 2px rgba(31, 32, 35, 0.03);
   color-scheme: light;
 }
 

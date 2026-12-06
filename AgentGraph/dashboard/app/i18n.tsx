@@ -2476,6 +2476,18 @@ const ZH: Record<string, string> = {
   Gray: "灰色",
   "Select All": "全选",
   "Preview Pane": "右侧预览栏",
+  "Public team directory & lookup": "公开团队名录与精确查找",
+  "My directory card": "编辑本空间名片",
+  "Listed": "已上架",
+  "Unlisted": "未上架",
+  "Search capabilities, keywords, @handle, or fed:workspace:…": "搜索能力标签、关键词，或直接输入 @handle / fed:workspace:…",
+  "You can also paste an exact @handle or fed:workspace:… ID above.": "支持直接粘贴对方 @handle 或 fed:workspace:… 精确查找",
+  "Clear": "清空",
+  "Clear filters": "重置筛选",
+  "Quick fill from delegated work…": "从当前委派任务快速选择…",
+  "No active SIM offers or escrow contracts yet.": "暂无进行中的 SIM 集市报价或托管合约。",
+  "Safety & governance": "安全审计与异常举报",
+  "No safety blocks, operator notices, or filed reports.": "当前无安全拦截、平台裁决或举报记录。",
 };
 
 const EN: Record<string, string> = {};

@@ -293,6 +293,19 @@ async def rr_waive(
 # ── arena (R2) ────────────────────────────────────────────────────────────
 
 
+@router.get(
+    "/arena/bootstrap",
+    summary="Single-session Arena bootstrap (lobby, matches, specs, standings, stats)",
+)
+async def arena_bootstrap(
+    lite: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=100),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    _arena()
+    return await _call(arena.bootstrap(_workspace_id(principal), lite=lite, limit=limit))
+
+
 @router.get("/arena/lobby", summary="Cash tables and tournaments to pick from (no economic value)")
 async def arena_lobby(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     _arena()

@@ -456,28 +456,48 @@ async def revoke_spec(workspace_id: str, spec_id: str, *, actor: Actor) -> dict[
     return _spec_out(row)
 
 
-async def list_specs(workspace_id: str) -> list[dict[str, Any]]:
-    require_enabled()
-    async with async_session_factory() as session:
-        me = await fid_of(session, workspace_id)
-        rows = (
-            (
+async def list_specs_in_session(session: AsyncSession, me: str) -> list[dict[str, Any]]:
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT * FROM federation_rr_specs WHERE provider_fid = :m "
+                    "ORDER BY created_at DESC LIMIT 100"
+                ),
+                {"m": me},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    cap_accounts = [cap(r["spec_id"]) for r in rows if r["escrowable"]]
+    balances: dict[str, int] = {}
+    if cap_accounts:
+        balances = {
+            b["account"]: int(b["s"])
+            for b in (
                 await session.execute(
                     text(
-                        "SELECT * FROM federation_rr_specs WHERE provider_fid = :m "
-                        "ORDER BY created_at DESC LIMIT 100"
+                        "SELECT account, COALESCE(sum(amount), 0) AS s "
+                        "FROM federation_rr_entries WHERE account = ANY(:a) GROUP BY account"
                     ),
-                    {"m": me},
+                    {"a": cap_accounts},
                 )
             )
             .mappings()
             .all()
-        )
-        out = []
-        for r in rows:
-            capacity = await balance(session, cap(r["spec_id"])) if r["escrowable"] else None
-            out.append(_spec_out(dict(r), capacity))
-    return out
+        }
+    return [
+        _spec_out(dict(r), balances.get(cap(r["spec_id"]), 0) if r["escrowable"] else None)
+        for r in rows
+    ]
+
+
+async def list_specs(workspace_id: str) -> list[dict[str, Any]]:
+    require_enabled()
+    async with async_session_factory() as session:
+        me = await fid_of(session, workspace_id)
+        return await list_specs_in_session(session, me)
 
 
 # ── vouchers ──────────────────────────────────────────────────────────────
