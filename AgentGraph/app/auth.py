@@ -172,6 +172,45 @@ async def _resolve_agent_token(
     return await _agent_principal(session, workspace, token, now)
 
 
+async def _resolve_human_session(
+    session: AsyncSession, key_hash: str, now: datetime
+) -> Principal | None:
+    human = (
+        await session.execute(
+            select(HumanSession, HumanUser)
+            .join(HumanUser, HumanUser.id == HumanSession.user_id)
+            .where(
+                HumanSession.token_hash == key_hash,
+                HumanSession.revoked_at.is_(None),
+                HumanSession.expires_at > now,
+                HumanUser.is_active.is_(True),
+            )
+        )
+    ).one_or_none()
+    if human is None:
+        return None
+    human_session, user = human
+    workspace = await session.get(Workspace, human_session.workspace_id)
+    if workspace is None:
+        return None
+    from app.services.members import ACCOUNT_ROLE, workspace_access
+
+    access = await workspace_access(session, user, workspace.id)
+    if access is None:
+        return None
+    return Principal(
+        workspace=workspace,
+        role=RoleScope.VIEWER if access["role"] == "guest" else RoleScope.COMMANDER,
+        agent_signature=user.email,
+        auth_kind=AuthKind.HUMAN,
+        allowed_namespaces=["*"],
+        token_id=human_session.id,
+        user_id=user.id,
+        human_role=ACCOUNT_ROLE[access["role"]],
+        inherited_access=bool(access.get("inherited")),
+    )
+
+
 async def _resolve_principal(
     session: AsyncSession,
     raw_key: str,
@@ -180,6 +219,15 @@ async def _resolve_principal(
 ) -> Principal | None:
     key_hash = hash_api_key(raw_key)
     now = datetime.now(timezone.utc)
+
+    # Fast path for human sessions (agh_...): skip 4 wasted workspace/agent lookups
+    # on every console API call.
+    checked_human = False
+    if settings.human_key_prefix and raw_key.startswith(settings.human_key_prefix):
+        checked_human = True
+        human_principal = await _resolve_human_session(session, key_hash, now)
+        if human_principal is not None:
+            return human_principal
 
     # Fast path for agent tokens (agt_...): avoid two wasted workspace lookups on
     # every MCP / REST call while preserving fallback for custom test keys.
@@ -229,42 +277,9 @@ async def _resolve_principal(
         if agent_principal is not None:
             return agent_principal
 
-    human = (
-        await session.execute(
-            select(HumanSession, HumanUser)
-            .join(HumanUser, HumanUser.id == HumanSession.user_id)
-            .where(
-                HumanSession.token_hash == key_hash,
-                HumanSession.revoked_at.is_(None),
-                HumanSession.expires_at > now,
-                HumanUser.is_active.is_(True),
-            )
-        )
-    ).one_or_none()
-    if human is None:
-        return None
-    human_session, user = human
-    workspace = await session.get(Workspace, human_session.workspace_id)
-    if workspace is None:
-        return None
-    # AG-ID-10: the membership (direct, or owner/admin inherited from an
-    # ancestor) decides what a person is in this workspace's node.
-    from app.services.members import ACCOUNT_ROLE, workspace_access
-
-    access = await workspace_access(session, user, workspace.id)
-    if access is None:
-        return None
-    return Principal(
-        workspace=workspace,
-        role=RoleScope.VIEWER if access["role"] == "guest" else RoleScope.COMMANDER,
-        agent_signature=user.email,
-        auth_kind=AuthKind.HUMAN,
-        allowed_namespaces=["*"],
-        token_id=human_session.id,
-        user_id=user.id,
-        human_role=ACCOUNT_ROLE[access["role"]],
-        inherited_access=bool(access.get("inherited")),
-    )
+    if not checked_human:
+        return await _resolve_human_session(session, key_hash, now)
+    return None
 
 
 def _revoked(token: AgentToken, ancestor: str) -> ApiError:

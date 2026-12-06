@@ -29,7 +29,9 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import capabilities
 from app.collaboration_page import render_collaboration_page
@@ -347,65 +349,94 @@ _CSP = (
 )
 
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    if request.url.hostname == "www.veynod.com":
-        target = f"{SEO_SITE_URL}{request.url.path}"
-        if request.url.query:
-            target += f"?{request.url.query}"
-        return RedirectResponse(target, status_code=301)
-    # Chinese docs used to be a client-side switch (?lang=zh); they have their own URLs now.
-    if request.url.path.startswith("/docs") and request.query_params.get("lang") == "zh":
-        rest = request.url.path.removeprefix("/docs").strip("/")
-        return RedirectResponse(f"/zh/docs/{rest + '/' if rest else ''}", status_code=301)
-    response = await call_next(request)
-    response.headers.setdefault("Content-Security-Policy", _CSP)
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
-    )
-    if settings.is_production:
-        response.headers.setdefault(
-            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-        )
-    path = request.url.path
-    if _is_private_path(path):
-        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
-    elif (
-        (path.startswith("/docs") or path.startswith("/zh/docs"))
-        and response.status_code == 200
-        and response.headers.get("content-type", "").startswith("text/html")
-    ):
-        prefix = "/zh/docs/" if path.startswith("/zh/") else "/docs/"
-        slug = path.removeprefix("/zh").removeprefix("/docs").strip("/")
-        canonical = f"{SEO_SITE_URL}{prefix}{slug + '/' if slug else ''}"
-        response.headers.setdefault("Link", f'<{canonical}>; rel="canonical"')
-    if path.startswith("/dashboard/_next/static/"):
-        response.headers.setdefault(
-            "Cache-Control", "public, max-age=31536000, immutable"
-        )
-    elif path in _PUBLIC_DASHBOARD_ASSETS:
-        response.headers.setdefault("Cache-Control", "public, max-age=86400")
-    elif path.startswith("/dashboard/") or path == "/dashboard":
-        response.headers.setdefault(
-            "Cache-Control", "no-store, max-age=0, must-revalidate"
-        )
-    elif (
-        path in {"/", "/zh", "/zh/", "/docs"}
-        or path.startswith("/docs/")
-        or path.startswith("/zh/docs")
-    ):
-        if response.headers.get("content-type", "").startswith("application/json"):
-            response.headers.setdefault("Cache-Control", "no-store")
-        else:
-            response.headers.setdefault(
-                "Cache-Control", "public, max-age=0, must-revalidate"
-            )
-    elif path.startswith("/v1/") or path.startswith("/mcp"):
-        response.headers.setdefault("Cache-Control", "no-store")
-    return response
+class SecurityHeadersMiddleware:
+    """Pure-ASGI replacement for BaseHTTPMiddleware security/cache headers."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        req_headers = Headers(scope=scope)
+        host = (req_headers.get("host") or "").split(":", 1)[0].lower()
+        path = scope.get("path", "")
+        raw_qs = scope.get("query_string", b"").decode("latin-1")
+
+        if host == "www.veynod.com":
+            target = f"{SEO_SITE_URL}{path}" + (f"?{raw_qs}" if raw_qs else "")
+            resp = RedirectResponse(target, status_code=301)
+            await resp(scope, receive, send)
+            return
+
+        if path.startswith("/docs") and ("lang=zh" in raw_qs):
+            from urllib.parse import parse_qs
+
+            if parse_qs(raw_qs).get("lang") == ["zh"]:
+                rest = path.removeprefix("/docs").strip("/")
+                resp = RedirectResponse(
+                    f"/zh/docs/{rest + '/' if rest else ''}", status_code=301
+                )
+                await resp(scope, receive, send)
+                return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                status = int(message["status"])
+                hdrs = MutableHeaders(scope=message)
+                hdrs.setdefault("Content-Security-Policy", _CSP)
+                hdrs.setdefault("X-Frame-Options", "DENY")
+                hdrs.setdefault("X-Content-Type-Options", "nosniff")
+                hdrs.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+                hdrs.setdefault(
+                    "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+                )
+                if settings.is_production:
+                    hdrs.setdefault(
+                        "Strict-Transport-Security",
+                        "max-age=31536000; includeSubDomains",
+                    )
+                ctype = hdrs.get("content-type", "")
+                if _is_private_path(path):
+                    hdrs.setdefault("X-Robots-Tag", "noindex, nofollow")
+                elif (
+                    (path.startswith("/docs") or path.startswith("/zh/docs"))
+                    and status == 200
+                    and ctype.startswith("text/html")
+                ):
+                    prefix = "/zh/docs/" if path.startswith("/zh/") else "/docs/"
+                    slug = path.removeprefix("/zh").removeprefix("/docs").strip("/")
+                    canonical = f"{SEO_SITE_URL}{prefix}{slug + '/' if slug else ''}"
+                    hdrs.setdefault("Link", f'<{canonical}>; rel="canonical"')
+
+                if path.startswith("/dashboard/_next/static/"):
+                    hdrs.setdefault(
+                        "Cache-Control", "public, max-age=31536000, immutable"
+                    )
+                elif path in _PUBLIC_DASHBOARD_ASSETS:
+                    hdrs.setdefault("Cache-Control", "public, max-age=86400")
+                elif path.startswith("/dashboard/") or path == "/dashboard":
+                    hdrs.setdefault(
+                        "Cache-Control", "no-store, max-age=0, must-revalidate"
+                    )
+                elif (
+                    path in {"/", "/zh", "/zh/", "/docs"}
+                    or path.startswith("/docs/")
+                    or path.startswith("/zh/docs")
+                ):
+                    if ctype.startswith("application/json"):
+                        hdrs.setdefault("Cache-Control", "no-store")
+                    else:
+                        hdrs.setdefault(
+                            "Cache-Control", "public, max-age=0, must-revalidate"
+                        )
+                elif path.startswith("/v1/") or path.startswith("/mcp"):
+                    hdrs.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 # Innermost: only writes every other layer accepted wait for a database slot.
@@ -426,6 +457,7 @@ app.add_middleware(
                     "AgentGraph-Version", "AgentGraph-Build",
                     "Idempotent-Replayed", "Retry-After"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(blob_router)
 app.include_router(fs_router)
@@ -1342,18 +1374,28 @@ async def demo_page() -> HTMLResponse:
     )
 
 
+_healthz_stamps_cache: tuple[float, dict[str, str | None]] = (0.0, {})
+_health_http_client: Any = None
+_healthz_deep_cache: tuple[float, int, dict[str, Any]] = (0.0, 200, {})
+
+
 @app.get("/healthz", tags=["Health"], summary="Liveness probe")
 async def healthz() -> dict[str, Any]:
-    payload: dict[str, Any] = {"status": "ok", "version": settings.app_version}
-    # AG-ST-10: timestamps only (no backup details without authentication).
-    from app.services.backups import health_timestamps
+    global _healthz_stamps_cache
+    now_m = time.monotonic()
+    cached_at, stamps_iso = _healthz_stamps_cache
+    if not stamps_iso or (now_m - cached_at) > 30.0:
+        from app.services.backups import health_timestamps
 
-    try:
-        stamps = await asyncio.wait_for(health_timestamps(), timeout=2)
-    except Exception:  # noqa: BLE001 - liveness never fails on this
-        stamps = {"last_backup_at": None, "last_restore_drill_at": None}
-    payload.update({key: value.isoformat() if value else None for key, value in stamps.items()})
-    return payload
+        try:
+            stamps = await asyncio.wait_for(health_timestamps(), timeout=2)
+        except Exception:  # noqa: BLE001 - liveness never fails on this
+            stamps = {"last_backup_at": None, "last_restore_drill_at": None}
+        stamps_iso = {
+            key: value.isoformat() if value else None for key, value in stamps.items()
+        }
+        _healthz_stamps_cache = (now_m, stamps_iso)
+    return {"status": "ok", "version": settings.app_version, **stamps_iso}
 
 
 @app.get(
@@ -1362,20 +1404,28 @@ async def healthz() -> dict[str, Any]:
     summary="Deep health: database, Agent Runtime, Veynod Kernel",
 )
 async def healthz_deep() -> JSONResponse:
-    """A start that cannot execute is not healthy (UNIFIED_ARCHITECTURE §9).
+    """Deep readiness probe with shared HTTP client and 10s TTL cache."""
+    global _health_http_client, _healthz_deep_cache
+    now_m = time.monotonic()
+    cached_at, cached_code, cached_body = _healthz_deep_cache
+    if cached_body and (now_m - cached_at) < 10.0:
+        return JSONResponse(status_code=cached_code, content=cached_body)
 
-    Liveness only says the process is up.  This probe answers whether a task
-    submitted right now could actually be executed: the product database, the
-    Agent Runtime API and the Kernel runnable plane must all answer.
-    """
     import httpx
+
+    if _health_http_client is None:
+        _health_http_client = httpx.AsyncClient(timeout=5)
 
     checks: dict[str, Any] = {}
 
-    async def probe(name: str, url: str, headers: dict[str, str] | None = None):
+    async def probe_db() -> None:
+        checks["database"] = (
+            {"status": "ok"} if await check_database() else {"status": "unavailable"}
+        )
+
+    async def probe(name: str, url: str) -> None:
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                response = await client.get(url, headers=headers or {})
+            response = await _health_http_client.get(url)
             checks[name] = {
                 "status": "ok" if response.status_code < 400 else "degraded",
                 "http": response.status_code,
@@ -1383,31 +1433,31 @@ async def healthz_deep() -> JSONResponse:
         except Exception as exc:  # noqa: BLE001 - a probe reports, never raises
             checks[name] = {"status": "unavailable", "error": str(exc)[:300]}
 
-    checks["database"] = (
-        {"status": "ok"} if await check_database() else {"status": "unavailable"}
-    )
+    tasks = [probe_db()]
     if settings.agent_runtime_url:
-        await probe(
-            "agent_runtime", settings.agent_runtime_url.rstrip("/") + "/healthz"
+        tasks.append(
+            probe("agent_runtime", settings.agent_runtime_url.rstrip("/") + "/healthz")
         )
     else:
         checks["agent_runtime"] = {"status": "not_configured"}
     if settings.kernel_url:
-        await probe("kernel", settings.kernel_url.rstrip("/") + "/healthz")
+        tasks.append(probe("kernel", settings.kernel_url.rstrip("/") + "/healthz"))
     else:
         checks["kernel"] = {"status": "not_configured"}
+
+    await asyncio.gather(*tasks)
     ready = all(
         entry["status"] in {"ok", "not_configured"}
         for entry in checks.values()
     )
-    return JSONResponse(
-        status_code=200 if ready else 503,
-        content={
-            "status": "ok" if ready else "degraded",
-            "checks": checks,
-            "version": settings.app_version,
-        },
-    )
+    code = 200 if ready else 503
+    body = {
+        "status": "ok" if ready else "degraded",
+        "checks": checks,
+        "version": settings.app_version,
+    }
+    _healthz_deep_cache = (time.monotonic(), code, body)
+    return JSONResponse(status_code=code, content=body)
 
 
 @app.get("/readyz", tags=["Health"], summary="Readiness probe")

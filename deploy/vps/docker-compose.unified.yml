@@ -29,6 +29,7 @@ services:
   kernel-api:
     image: ${VEYNOD_IMAGE_KERNEL:-veynod-kernel:${VEYNOD_TAG}}
     container_name: veynod-kernel-api
+    init: true
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@veynod-db-1:5432/veynod_kernel
       VN_AUTO_INIT_DB: "true"
@@ -50,7 +51,7 @@ services:
       - ${REPOS_DIR:?REPOS_DIR is required}:/repos
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=4)\""]
-      interval: 15s
+      interval: 45s
       timeout: 5s
       retries: 10
       start_period: 40s
@@ -61,6 +62,7 @@ services:
   kernel-gate:
     image: ${VEYNOD_IMAGE_KERNEL:-veynod-kernel:${VEYNOD_TAG}}
     container_name: veynod-kernel-gate
+    init: true
     command:
       - python
       - -m
@@ -90,7 +92,7 @@ services:
     # apply to this command.
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/metrics', timeout=4)\""]
-      interval: 20s
+      interval: 45s
       timeout: 5s
       retries: 6
       start_period: 30s
@@ -104,13 +106,14 @@ services:
   runtime-api:
     image: ${VEYNOD_IMAGE_RUNTIME:-veynod-runtime:${VEYNOD_TAG}}
     container_name: veynod-runtime-api
+    init: true
     environment:
       RUNTIME_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@veynod-db-1:5432/veynod_runtime
       RUNTIME_API_KEY: ${RUNTIME_API_KEY:?}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/healthz', timeout=4)\""]
-      interval: 15s
+      interval: 45s
       timeout: 5s
       retries: 10
       start_period: 30s
@@ -121,6 +124,7 @@ services:
   runtime-worker:
     image: ${VEYNOD_IMAGE_RUNTIME:-veynod-runtime:${VEYNOD_TAG}}
     container_name: veynod-runtime-worker
+    init: true
     command: ["python", "-m", "agent_runtime.worker_main"]
     env_file:
       - path: .env.runtime
@@ -143,7 +147,7 @@ services:
     # The worker serves /metrics on 8031, not the runtime API port.
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8031/metrics', timeout=4)\""]
-      interval: 20s
+      interval: 45s
       timeout: 5s
       retries: 6
       start_period: 30s
@@ -159,6 +163,7 @@ services:
   api:
     image: ${VEYNOD_IMAGE_API:-veynod:monorepo-${VEYNOD_TAG}}
     container_name: veynod-api
+    init: true
     env_file:
       - path: .env
         required: true
@@ -196,6 +201,7 @@ services:
       # console and the model never see it. Required for worktree leases.
       KERNEL_RUNTIME_TOKEN: ${KERNEL_RUNTIME_TOKEN:-}
       EVENT_DISPATCH_ENABLED: "true"
+      LEASE_REAPER_INTERVAL_SECONDS: "60"
       INTERNAL_VIEWS_ENABLED: "false"
       PADDLE_ENV: ${PADDLE_ENV:-production}
       PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-live_e63b0d2d97ddb78eeb1c52fc0f4}
@@ -208,8 +214,8 @@ services:
       runtime-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz/deep', timeout=6)\""]
-      interval: 20s
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)\""]
+      interval: 45s
       timeout: 8s
       retries: 10
       start_period: 90s

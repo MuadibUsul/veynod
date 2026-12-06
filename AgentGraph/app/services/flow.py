@@ -198,12 +198,51 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
     lanes: list[dict[str, Any]] = []
     taken: set[str] = set()
 
-    # Diagrams first: their chunks are the pieces, their tasks are those chunks.
-    listed = (await diagrams.list_diagrams(session, principal))["items"]
+    # Diagrams first: load visible diagrams and all their chunks in two batch queries
+    # instead of N sequential diagrams.view() calls (~7 queries per diagram).
+    diag_rows = (await session.execute(text(
+        "SELECT id, diagram_key, title, namespace, status, updated_at FROM diagrams "
+        "WHERE workspace_id = :ws ORDER BY updated_at DESC LIMIT 200"),
+        {"ws": ws})).mappings().all()
+    listed = [
+        dict(r) for r in diag_rows
+        if principal.is_commander
+        or "*" in principal.allowed_namespaces
+        or r["namespace"] in principal.allowed_namespaces
+    ]
+    chunks_by_diag: dict[Any, list[dict[str, Any]]] = {}
+    extra_tasks: dict[str, dict[str, Any]] = {}
+    if listed:
+        dids = [entry["id"] for entry in listed]
+        raw_chunks = [dict(r) for r in (await session.execute(text(
+            "SELECT diagram_id, chunk_key, title, state, task_key, depends_on, layer, "
+            "gate, merge, ci, queue_check, submission - 'diff' AS submission "
+            "FROM diagram_chunks WHERE workspace_id = :ws "
+            "AND diagram_id = ANY(:dids) ORDER BY id"),
+            {"ws": ws, "dids": dids})).mappings().all()]
+        missing_tkeys = sorted({
+            c["task_key"] for c in raw_chunks
+            if c.get("task_key") and c["task_key"] not in by_key
+        })
+        if missing_tkeys:
+            for trow in (await session.execute(text(
+                    "SELECT task_key, status::text AS status, claimed_by, lease_owner, "
+                    "handed_off_by, updated_at, version FROM collab_tasks "
+                    "WHERE workspace_id = :ws AND task_key = ANY(CAST(:keys AS text[]))"),
+                    {"ws": ws, "keys": missing_tkeys})).mappings().all():
+                extra_tasks[trow["task_key"]] = dict(trow)
+        for c in raw_chunks:
+            tkey = c.get("task_key")
+            t_row = (by_key.get(tkey) or extra_tasks.get(tkey)) if tkey else None
+            c["status"] = diagrams.status_of(c, t_row)
+            c["task_status"] = t_row["status"] if t_row else None
+            chunks_by_diag.setdefault(c["diagram_id"], []).append(c)
+
     for entry in listed:
-        detail = await diagrams.view(session, principal, entry["diagram_key"])
+        d_chunks = chunks_by_diag.get(entry["id"], [])
+        c_by_key = {c["chunk_key"]: c for c in d_chunks}
         items = []
-        for chunk in detail["chunks"]:
+        for chunk in d_chunks:
             if chunk.get("status") == "retired":
                 continue
             row = by_key.get(chunk.get("task_key") or "")
@@ -213,9 +252,11 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
             since = ((chunk.get("submission") or {}).get("at") if state == "review"
                      else (chunk.get("merge") or {}).get("at") if state == "done"
                      else row["updated_at"] if row else entry["updated_at"])
-            waiting = [dep for dep in chunk.get("depends_on") or []
-                       if next((c for c in detail["chunks"] if c["chunk_key"] == dep), {})
-                       .get("state") != "merged"] if state == "not_ready" else []
+            waiting = (
+                [dep for dep in chunk.get("depends_on") or []
+                 if c_by_key.get(dep, {}).get("state") != "merged"]
+                if state == "not_ready" else []
+            )
             items.append(item(chunk["chunk_key"], chunk["title"], state, since, row,
                               task_key=chunk.get("task_key"), waiting_on=waiting,
                               layer=chunk.get("layer")))

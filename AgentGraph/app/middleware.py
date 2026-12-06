@@ -21,8 +21,8 @@ class RequestContextMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if path.startswith("/mcp"):
-            # MCP long-lived streams and sessions own their request lifecycle.
+        if path.startswith(("/mcp", "/dashboard/_next/static/")):
+            # MCP long-lived streams and immutable static chunks bypass per-request logging/UUID.
             await self.app(scope, receive, send)
             return
 
