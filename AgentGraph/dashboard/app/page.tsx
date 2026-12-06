@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { GovernanceSection } from "./components/governance";
 import { AgentConnect, GettingStarted, type OnboardingStepId } from "./components/onboarding";
@@ -605,7 +605,12 @@ export default function ConsolePage() {
     throw new Error(t("Unable to complete request."));
   }
 
-  const api: ApiRequest = request;
+  const requestImplRef = useRef(request);
+  requestImplRef.current = request;
+  const api: ApiRequest = useCallback(
+    <T,>(path: string, init?: RequestInit) => requestImplRef.current<T>(path, init),
+    [],
+  );
 
   // Opening the audit trail is the checklist's last step; report it once.
   const auditVisited = useRef(false);

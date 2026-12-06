@@ -206,6 +206,11 @@ export function UpgradeCard({
     [apiBase, sessionToken],
   );
 
+  const onTierChangedRef = useRef(onTierChanged);
+  onTierChangedRef.current = onTierChanged;
+  const currentTierRef = useRef(currentTier);
+  currentTierRef.current = currentTier;
+
   const fetchBilling = useCallback(async () => {
     try {
       const resp = await fetch(`${normalizeBase(apiBase)}/v1/human/billing`, {
@@ -215,14 +220,14 @@ export function UpgradeCard({
       if (!resp.ok) return null;
       const data = (await resp.json()) as BillingStatus;
       setBilling(data);
-      if (data.tier && data.tier !== currentTier && onTierChanged) {
-        onTierChanged(data.tier);
+      if (data.tier && data.tier !== currentTierRef.current && onTierChangedRef.current) {
+        onTierChangedRef.current(data.tier);
       }
       return data;
     } catch {
       return null;
     }
-  }, [apiBase, sessionToken, currentTier, onTierChanged]);
+  }, [apiBase, sessionToken]);
 
   useEffect(() => {
     void fetchBilling();
