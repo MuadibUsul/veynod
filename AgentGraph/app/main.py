@@ -439,7 +439,7 @@ class SecurityHeadersMiddleware:
                         "Cache-Control", "public, max-age=31536000, immutable"
                     )
                 elif path in _PUBLIC_DASHBOARD_ASSETS:
-                    hdrs.setdefault("Cache-Control", "public, max-age=86400")
+                    hdrs.setdefault("Cache-Control", "public, max-age=0, must-revalidate")
                 elif path.startswith("/dashboard/") or path == "/dashboard":
                     hdrs.setdefault(
                         "Cache-Control", "no-cache, max-age=0, must-revalidate"
@@ -531,13 +531,14 @@ class MemoryStaticFiles:
     def __init__(self, directory: Path, *, html: bool = True) -> None:
         self.root = directory.resolve()
         self.html = html
-        self._cache: dict[str, tuple[bytes, bytes | None, str, str]] = {}
+        self._cache: dict[str, tuple[int, int, bytes, bytes | None, str, str]] = {}
 
     def _load(self, target: Path) -> tuple[bytes, bytes | None, str, str]:
         key = str(target)
+        st = target.stat()
         cached = self._cache.get(key)
-        if cached is not None:
-            return cached
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[2], cached[3], cached[4], cached[5]
         raw = target.read_bytes()
         ctype, _ = mimetypes.guess_type(target.name)
         if not ctype:
@@ -550,9 +551,8 @@ class MemoryStaticFiles:
             compressed = gzip.compress(raw, compresslevel=6)
             if len(compressed) < len(raw):
                 gz = compressed
-        entry = (raw, gz, ctype, etag)
-        self._cache[key] = entry
-        return entry
+        self._cache[key] = (st.st_mtime_ns, st.st_size, raw, gz, ctype, etag)
+        return raw, gz, ctype, etag
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -639,16 +639,20 @@ else:
 # document language set, so crawlers index them as Chinese pages.
 zh_docs_dir = dashboard_dir / "zh" / "docs"
 _ZH_DOCS_SLUG = re.compile(r"[a-z0-9-]+")
-_zh_docs_cache: dict[str, str] = {}
+_zh_docs_cache: dict[str, tuple[int, int, str]] = {}
 
 
 def _zh_docs_html(target: Path) -> str:
     key = str(target)
-    if key not in _zh_docs_cache:
+    st = target.stat()
+    cached = _zh_docs_cache.get(key)
+    if cached is None or cached[0] != st.st_mtime_ns or cached[1] != st.st_size:
         html = target.read_text(encoding="utf-8")
-        _zh_docs_cache[key] = html.replace(
+        rendered = html.replace(
             '<html lang="en"', '<html lang="zh-CN" data-fixed-lang="zh"', 1)
-    return _zh_docs_cache[key]
+        _zh_docs_cache[key] = (st.st_mtime_ns, st.st_size, rendered)
+        return rendered
+    return cached[2]
 
 
 if docs_site_dir.is_dir() and zh_docs_dir.is_dir():
@@ -865,7 +869,7 @@ async def og_image() -> FileResponse:
     return FileResponse(
         OG_IMAGE_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -874,7 +878,7 @@ async def favicon_ico() -> FileResponse:
     return FileResponse(
         FAVICON_ICO_PATH,
         media_type="image/x-icon",
-        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -883,7 +887,7 @@ async def favicon() -> FileResponse:
     return FileResponse(
         FAVICON_PATH,
         media_type="image/svg+xml",
-        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -892,7 +896,7 @@ async def favicon_png() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -901,7 +905,7 @@ async def apple_touch_icon() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -933,7 +937,7 @@ async def web_manifest() -> JSONResponse:
             ],
         },
         media_type="application/manifest+json",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 

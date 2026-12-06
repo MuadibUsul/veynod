@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -458,38 +460,71 @@ async def _sync_changes(
     )
 
 
-async def workspace_stats(
-    session: AsyncSession,
-    workspace: Workspace,
-    *,
-    allowed_namespaces: list[str] | None = None,
-) -> WorkspaceStatsResponse:
-    counts = (
-        await session.execute(
-            text(
-                """
+_STATS_CACHE_TTL_S = 2.5
+_stats_cache: dict[uuid.UUID, tuple[float, dict[str, Any], dict[str, int]]] = {}
+_stats_locks: dict[uuid.UUID, asyncio.Lock] = {}
+
+
+async def _load_raw_workspace_stats(
+    session: AsyncSession, workspace_id: uuid.UUID
+) -> tuple[dict[str, Any], dict[str, int]]:
+    use_cache = settings.environment != "test"
+    if use_cache:
+        cached = _stats_cache.get(workspace_id)
+        if cached is not None and (time.monotonic() - cached[0]) < _STATS_CACHE_TTL_S:
+            return cached[1], cached[2]
+
+    lock = _stats_locks.setdefault(workspace_id, asyncio.Lock())
+    async with lock:
+        if use_cache:
+            cached = _stats_cache.get(workspace_id)
+            if cached is not None and (time.monotonic() - cached[0]) < _STATS_CACHE_TTL_S:
+                return cached[1], cached[2]
+
+        counts = dict(
+            (
+                await session.execute(
+                    text(
+                        """
+WITH ts AS (
+    SELECT
+        count(*) AS timeline_events,
+        COALESCE(SUM(token_cost), 0) AS tokens_logged,
+        COALESCE(AVG(NULLIF(latency_ms, 0)), 0) AS avg_latency_ms,
+        MAX(created_at) AS last_activity_at
+    FROM timeline_streams
+    WHERE workspace_id = CAST(:workspace_id AS uuid)
+),
+ct AS (
+    SELECT
+        count(*) AS tasks,
+        count(*) FILTER (WHERE status = 'ESCALATED_TO_HUMAN') AS escalated_tasks
+    FROM collab_tasks
+    WHERE workspace_id = CAST(:workspace_id AS uuid)
+),
+sd AS (
+    SELECT
+        count(*) FILTER (WHERE archived_at IS NULL) AS documents,
+        count(*) FILTER (WHERE tainted) AS tainted_documents
+    FROM shared_documents
+    WHERE workspace_id = CAST(:workspace_id AS uuid)
+)
 SELECT
-    (SELECT count(*) FROM shared_documents
-        WHERE workspace_id = CAST(:workspace_id AS uuid)
-          AND archived_at IS NULL) AS documents,
+    sd.documents,
+    sd.tainted_documents,
     (SELECT count(*) FROM context_slots
         WHERE workspace_id = CAST(:workspace_id AS uuid)) AS slots,
-    (SELECT count(*) FROM collab_tasks
-        WHERE workspace_id = CAST(:workspace_id AS uuid)) AS tasks,
+    ct.tasks,
+    ct.escalated_tasks,
     -- People-issued tokens only; agent-delegated children are folded away.
     (SELECT count(*) FROM agent_tokens
         WHERE workspace_id = CAST(:workspace_id AS uuid) AND depth <= 1) AS agent_tokens,
-    (SELECT count(*) FROM timeline_streams
-        WHERE workspace_id = CAST(:workspace_id AS uuid)) AS timeline_events,
+    ts.timeline_events,
+    ts.tokens_logged,
+    ts.avg_latency_ms,
+    ts.last_activity_at,
     (SELECT count(*) FROM state_audit_diffs
         WHERE workspace_id = CAST(:workspace_id AS uuid)) AS audit_entries,
-    (SELECT count(*) FROM collab_tasks
-        WHERE workspace_id = CAST(:workspace_id AS uuid)
-          AND status = 'ESCALATED_TO_HUMAN') AS escalated_tasks,
-    (SELECT COALESCE(SUM(token_cost), 0) FROM timeline_streams
-        WHERE workspace_id = CAST(:workspace_id AS uuid)) AS tokens_logged,
-    (SELECT COALESCE(AVG(NULLIF(latency_ms, 0)), 0) FROM timeline_streams
-        WHERE workspace_id = CAST(:workspace_id AS uuid)) AS avg_latency_ms,
     (SELECT count(*) FROM document_proposals
         WHERE workspace_id = CAST(:workspace_id AS uuid)
           AND status = 'PENDING') AS pending_proposals,
@@ -500,33 +535,45 @@ SELECT
     (SELECT count(*) FROM webhook_rules
         WHERE workspace_id = CAST(:workspace_id AS uuid)
           AND active) AS webhook_rules,
-    (SELECT count(*) FROM shared_documents
-        WHERE workspace_id = CAST(:workspace_id AS uuid)
-          AND tainted) AS tainted_documents,
     (SELECT COALESCE(SUM(amount), 0) FROM usage_ledger
         WHERE workspace_id = CAST(:workspace_id AS uuid)
-          AND created_at >= NOW() - INTERVAL '30 days') AS tokens_used_30d,
-    (SELECT MAX(created_at) FROM timeline_streams
-        WHERE workspace_id = CAST(:workspace_id AS uuid)) AS last_activity_at
+          AND created_at >= NOW() - INTERVAL '30 days') AS tokens_used_30d
+FROM ts, ct, sd
 """
-            ),
-            {"workspace_id": str(workspace.id)},
+                    ),
+                    {"workspace_id": str(workspace_id)},
+                )
+            ).mappings().one()
         )
-    ).mappings().one()
-    doc_limit, slot_limit = settings.tier_limits(workspace.tier)
-    namespace_rows = (
-        await session.execute(
-            select(SharedDocument.namespace, func.count(SharedDocument.id))
-            .where(
-                SharedDocument.workspace_id == workspace.id,
-                SharedDocument.archived_at.is_(None),
+        namespace_rows = (
+            await session.execute(
+                select(SharedDocument.namespace, func.count(SharedDocument.id))
+                .where(
+                    SharedDocument.workspace_id == workspace_id,
+                    SharedDocument.archived_at.is_(None),
+                )
+                .group_by(SharedDocument.namespace)
             )
-            .group_by(SharedDocument.namespace)
-        )
-    ).all()
+        ).all()
+        ns_counts = {namespace: int(count) for namespace, count in namespace_rows}
+        if use_cache:
+            if len(_stats_cache) > 512:
+                _stats_cache.clear()
+            _stats_cache[workspace_id] = (time.monotonic(), counts, ns_counts)
+        return counts, ns_counts
+
+
+async def workspace_stats(
+    session: AsyncSession,
+    workspace: Workspace,
+    *,
+    allowed_namespaces: list[str] | None = None,
+) -> WorkspaceStatsResponse:
+    counts, ns_counts = await _load_raw_workspace_stats(session, workspace.id)
+    doc_limit, slot_limit = settings.tier_limits(workspace.tier)
     document_namespaces = {
-        namespace: int(count)
-        for namespace, count in namespace_rows
+        namespace: count
+        for namespace, count in ns_counts.items()
         # Namespace-scoped tokens must not learn other namespaces' names.
         if allowed_namespaces is None or namespace in allowed_namespaces
     }

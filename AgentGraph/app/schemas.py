@@ -2448,6 +2448,7 @@ class ProposalOut(BaseModel):
     votes: list[ProposalVoteOut] = Field(default_factory=list)
     vote_score: float = 0
     vote_count: int = 0
+    base_content: str | None = None
 
 
 class ProposalListResponse(BaseModel):

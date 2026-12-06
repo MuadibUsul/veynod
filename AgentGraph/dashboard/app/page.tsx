@@ -937,6 +937,8 @@ export default function ConsolePage() {
 
   const secondaryLoadedForRef = useRef<string | null>(null);
   const docsLoadedForRef = useRef<string | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedIdRef = useRef<string | null>(null);
 
   async function loadSecondaryWorkspace(id: string, force = false) {
     if (!force && secondaryLoadedForRef.current === id) return;
@@ -1022,61 +1024,75 @@ export default function ConsolePage() {
   }
 
   async function refreshLive(id: string) {
-    const jobs: Promise<unknown>[] = [
-      api<{ items: DirectoryEntry[] }>(
-        `/v1/admin/workspaces/${id}/agents`,
-      ).then((value) => setDirectory(value.items)),
-      api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
-        setStats(nextStats);
-        setLoading(false);
-        setWorkspaces((current) =>
-          current.map((workspace) =>
-            workspace.id === id
-              ? {
-                  ...workspace,
-                  documents: nextStats.documents,
-                  slots: nextStats.slots,
-                  tasks: nextStats.tasks,
-                  timeline_events: nextStats.timeline_events,
-                  last_activity_at: nextStats.last_activity_at,
-                }
-              : workspace,
-          ),
-        );
-      }),
-      api<{ items: TaskSummary[] }>(
-        `/v1/admin/workspaces/${id}/tasks?limit=500`,
-      ).then((value) => setTasks(value.items)),
-      api<{ items: Slot[] }>(
-        `/v1/admin/workspaces/${id}/slots?limit=200`,
-      ).then((value) => setSlots(value.items)),
-    ];
-    if (tab === "blackboard") {
-      jobs.push(
-        api<{ items: TimelineItem[] }>(
-          `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
-        ).then((value) => setTimeline(value.items)),
-      );
+    if (refreshInFlightRef.current) {
+      refreshQueuedIdRef.current = id;
+      return;
     }
-    if (tab === "documents") {
-      jobs.push(
-        api<DocumentPage>(
-          `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
-        ).then((value) => {
-          setDocuments(value.items);
-          setDocTotal(value.total ?? value.items.length);
-          setDocCursor(value.next_cursor ?? null);
+    refreshInFlightRef.current = true;
+    try {
+      const jobs: Promise<unknown>[] = [
+        api<{ items: DirectoryEntry[] }>(
+          `/v1/admin/workspaces/${id}/agents`,
+        ).then((value) => setDirectory(value.items)),
+        api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
+          setStats(nextStats);
+          setLoading(false);
+          setWorkspaces((current) =>
+            current.map((workspace) =>
+              workspace.id === id
+                ? {
+                    ...workspace,
+                    documents: nextStats.documents,
+                    slots: nextStats.slots,
+                    tasks: nextStats.tasks,
+                    timeline_events: nextStats.timeline_events,
+                    last_activity_at: nextStats.last_activity_at,
+                  }
+                : workspace,
+            ),
+          );
         }),
-      );
+        api<{ items: TaskSummary[] }>(
+          `/v1/admin/workspaces/${id}/tasks?limit=500`,
+        ).then((value) => setTasks(value.items)),
+        api<{ items: Slot[] }>(
+          `/v1/admin/workspaces/${id}/slots?limit=200`,
+        ).then((value) => setSlots(value.items)),
+      ];
+      if (tab === "blackboard") {
+        jobs.push(
+          api<{ items: TimelineItem[] }>(
+            `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
+          ).then((value) => setTimeline(value.items)),
+        );
+      }
+      if (tab === "documents") {
+        jobs.push(
+          api<DocumentPage>(
+            `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
+          ).then((value) => {
+            setDocuments(value.items);
+            setDocTotal(value.total ?? value.items.length);
+            setDocCursor(value.next_cursor ?? null);
+          }),
+        );
+      }
+      if (tab === "audit") {
+        jobs.push(
+          api<AuditPayload>(
+            `/v1/admin/workspaces/${id}/audit?limit=20`,
+          ).then((value) => setAudit(value)),
+        );
+      }
+      await Promise.allSettled(jobs);
+    } finally {
+      refreshInFlightRef.current = false;
+      const queued = refreshQueuedIdRef.current;
+      refreshQueuedIdRef.current = null;
+      if (queued && queued === selectedId) {
+        window.setTimeout(() => void refreshLive(queued), 800);
+      }
     }
-    if (tab === "audit") {
-      jobs.push(
-        api<AuditPayload>(
-          `/v1/admin/workspaces/${id}/audit?limit=20`,
-        ).then((value) => setAudit(value)),
-      );
-    }
-    await Promise.allSettled(jobs);
   }
 
   function documentQuery(
@@ -1533,7 +1549,24 @@ export default function ConsolePage() {
   const section = sections && tab !== "loop" ? sections.find((item) => item.id === tab)?.label : undefined;
 
   if (!mounted || (!sessionToken && !adminToken)) {
-    return null;
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          background: "var(--ds-surface-canvas, #fafafa)",
+          color: "var(--ds-text-muted, #666)",
+          fontSize: 13,
+        }}
+      >
+        <BrandMark size={20} />
+        <Spinner />
+        <span>{t("Connecting workspace…")}</span>
+      </div>
+    );
   }
 
   return (

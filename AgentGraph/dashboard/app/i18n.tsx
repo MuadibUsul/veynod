@@ -2505,6 +2505,15 @@ const ZH: Record<string, string> = {
   "{n} agent document proposals recorded": "共 {n} 条 Agent 文档修改提案记录",
   "Review proposals": "立即审阅",
   "View proposals": "查看提案",
+  "Previous page": "上一页",
+  "Next page": "下一页",
+  "Page {page} / {pages} · {total} total": "第 {page} / {pages} 页 · 共 {total} 项",
+  "Filter namespaces…": "筛选命名空间…",
+  "Empty only ({count})": "仅看空空间 ({count})",
+  "In use": "使用中",
+  "Pending ({count})": "待审批 ({count})",
+  "All ({count})": "全部 ({count})",
+  "Connecting workspace…": "正在进入工作区…",
 };
 
 const EN: Record<string, string> = {};

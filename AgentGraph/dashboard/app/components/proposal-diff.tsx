@@ -77,6 +77,7 @@ function changedSections(lines: Line[]): string[] {
 }
 
 const CONTEXT = 2;
+const baseVersionCache = new Map<string, string>();
 
 /** Changes of a proposal against its base version, with a summary first. */
 export function ProposalDiff({
@@ -89,22 +90,40 @@ export function ProposalDiff({
   request: ApiRequest;
 }) {
   const { t } = useI18n();
-  const [base, setBase] = useState<string | null>(null);
+  const cacheKey = `${workspaceId}:${proposal.doc_key}:v${proposal.base_version}`;
+  const [base, setBase] = useState<string | null>(
+    () => proposal.base_content ?? baseVersionCache.get(cacheKey) ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"changes" | "full">("changes");
 
   useEffect(() => {
+    setError(null);
+    if (proposal.base_content != null) {
+      baseVersionCache.set(cacheKey, proposal.base_content);
+      setBase(proposal.base_content);
+      return;
+    }
+    const cached = baseVersionCache.get(cacheKey);
+    if (cached !== undefined) {
+      setBase(cached);
+      return;
+    }
+    setBase(null);
     let live = true;
     const path = proposal.doc_key.split("/").map(encodeURIComponent).join("/");
     request<DocumentVersion>(
-      `/v1/admin/workspaces/${workspaceId}/documents/${path}/versions/${proposal.base_version}`,
+      `/v1/admin/workspaces/${workspaceId}/documents/${path}/versions/${proposal.base_version}?include_unverified=true&include_tainted=true`,
     )
-      .then((version) => live && setBase(version.content))
+      .then((version) => {
+        baseVersionCache.set(cacheKey, version.content);
+        if (live) setBase(version.content);
+      })
       .catch((caught) => live && setError(caught instanceof Error ? caught.message : String(caught)));
     return () => {
       live = false;
     };
-  }, [proposal.id, proposal.doc_key, proposal.base_version, workspaceId, request]);
+  }, [cacheKey, proposal.id, proposal.doc_key, proposal.base_version, proposal.base_content, workspaceId, request]);
 
   const lines = useMemo(() => (base === null ? [] : diffLines(base, proposal.content)), [base, proposal.content]);
   const added = lines.filter((line) => line.kind === "add").length;

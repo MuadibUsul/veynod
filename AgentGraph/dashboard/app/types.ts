@@ -389,6 +389,7 @@ export interface Proposal {
   votes: ProposalVote[];
   vote_score: number;
   vote_count: number;
+  base_content?: string | null;
 }
 
 export interface PathPolicy {

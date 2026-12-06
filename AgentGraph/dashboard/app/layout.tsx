@@ -34,7 +34,13 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <head />
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var p=window.location.pathname;if(p==='/dashboard'||p==='/dashboard/'){var s=localStorage.getItem('agentgraph.session_token')||sessionStorage.getItem('agentgraph.admin_token')||localStorage.getItem('agentgraph.admin_token');if(!s){window.location.replace('/dashboard/login/');return;}}function r(){try{var k='veynod.chunk_reload',n=Date.now(),t=Number(sessionStorage.getItem(k)||0);if(n-t>30000){sessionStorage.setItem(k,String(n));window.location.reload();}}catch(e){}}window.addEventListener('error',function(e){var el=e&&e.target;if(el&&(el.tagName==='SCRIPT'||el.tagName==='LINK')){var u=el.src||el.href||'';if(u.indexOf('/_next/static/')!==-1)r();}},true);window.addEventListener('unhandledrejection',function(e){var m=String((e&&e.reason&&(e.reason.message||e.reason))||'');if(m.indexOf('ChunkLoadError')!==-1||m.indexOf('Loading chunk')!==-1)r();});}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body>
         <I18nProvider>{children}</I18nProvider>
         <Script id="veynod-async-fonts" strategy="lazyOnload">

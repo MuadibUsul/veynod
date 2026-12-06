@@ -301,6 +301,7 @@ _INCREMENTAL_MIGRATIONS: list[tuple[str, Path]] = [
     ("3.107.0", _MIGRATIONS_DIR / "v3_107_perf_indexes.sql"),
     ("3.108.0", _MIGRATIONS_DIR / "v3_108_speed_100x.sql"),
     ("3.109.0", _MIGRATIONS_DIR / "v3_109_paddle_billing.sql"),
+    ("3.110.0", _MIGRATIONS_DIR / "v3_110_stats_covering_index.sql"),
 ]
 CURRENT_SCHEMA_VERSION = _INCREMENTAL_MIGRATIONS[-1][0]
 
