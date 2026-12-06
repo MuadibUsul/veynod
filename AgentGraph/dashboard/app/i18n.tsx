@@ -2514,6 +2514,13 @@ const ZH: Record<string, string> = {
   "Pending ({count})": "待审批 ({count})",
   "All ({count})": "全部 ({count})",
   "Connecting workspace…": "正在进入工作区…",
+  "Needs you ({count})": "需要你 ({count})",
+  "Active ({count})": "进行中 ({count})",
+  "Ready ({count})": "待领 ({count})",
+  "Closed ({count})": "已结束 ({count})",
+  "Search tasks…": "搜索任务标题或编号…",
+  "No matching tasks": "没有匹配的任务",
+  "View →": "查看 →",
 };
 
 const EN: Record<string, string> = {};

@@ -1390,3 +1390,250 @@ pre code {
   border-color: rgba(217, 119, 6, 0.36);
 }
 
+/* --------------------------------------------------------------------------
+ * Golden-Ratio Sidebar Vertical Rhythm (0.618 : 0.382) & Editorial Promo Card
+ * -------------------------------------------------------------------------- */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 14px 14px;
+}
+
+.sidebar .brand {
+  padding: 2px 6px 12px;
+}
+
+.sidebar .side-nav {
+  display: grid;
+  gap: 4px;
+}
+
+.sidebar-spacer-upper {
+  flex: 1.618 1 20px;
+  min-height: 20px;
+}
+
+.sidebar-promo-slot {
+  flex: none;
+  padding: 0 2px;
+}
+
+.sidebar-spacer-lower {
+  flex: 0.618 1 12px;
+  min-height: 12px;
+  max-height: 36px;
+}
+
+.sidebar-footer-cluster {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #eceef4;
+}
+
+.sidebar-footer-cluster .server-chip {
+  margin-top: 0;
+}
+
+.sidebar .upgrade-card {
+  margin: 0;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(120, 86, 255, 0.22);
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(120, 86, 255, 0.11), transparent 62%),
+    radial-gradient(100% 120% at 100% 100%, rgba(14, 165, 233, 0.08), transparent 60%),
+    #ffffff;
+  box-shadow: 0 4px 14px rgba(120, 86, 255, 0.06);
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.sidebar .upgrade-card:hover {
+  border-color: rgba(120, 86, 255, 0.45);
+  box-shadow: 0 6px 18px rgba(120, 86, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.sidebar .upgrade-card-kicker {
+  color: #5b3df5;
+  font-weight: 600;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+}
+
+.sidebar .upgrade-card strong {
+  color: #1f2023;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.sidebar .upgrade-card small {
+  color: #5a5e6b;
+  font-size: 11.5px;
+  line-height: 1.48;
+}
+
+/* --------------------------------------------------------------------------
+ * Low-Entropy Paginated Task Card Grid
+ * -------------------------------------------------------------------------- */
+.task-search-input {
+  width: 210px;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #dfe2ec;
+  background: #ffffff;
+  color: #1f2023;
+  font-size: 13px;
+}
+
+.task-search-input:focus {
+  outline: none;
+  border-color: #7856ff;
+  box-shadow: 0 0 0 3px rgba(120, 86, 255, 0.14);
+}
+
+.task-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
+  gap: 14px;
+}
+
+.task-card-v2 {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 136px;
+  padding: 15px 16px;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid #e4e6ef;
+  background: #ffffff;
+  color: #1f2023;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(31, 32, 35, 0.03);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.task-card-v2:hover {
+  border-color: rgba(120, 86, 255, 0.42);
+  box-shadow: 0 6px 18px rgba(31, 32, 35, 0.06);
+  transform: translateY(-1px);
+}
+
+.task-card-v2.urgent {
+  border-color: rgba(239, 68, 68, 0.36);
+  background:
+    linear-gradient(180deg, rgba(254, 242, 242, 0.65) 0%, #ffffff 48%);
+}
+
+.task-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.task-card-time {
+  color: #767a87;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.task-card-body {
+  display: grid;
+  gap: 5px;
+}
+
+.task-card-title {
+  color: #1f2023;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.task-card-key {
+  color: #767a87;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid #f1f2f7;
+}
+
+.task-card-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.task-card-owner {
+  color: #525663;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.task-card-open {
+  color: #7856ff;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.72;
+  white-space: nowrap;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.task-card-v2:hover .task-card-open {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.task-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #e4e6ef;
+  background: #ffffff;
+}
+
+.task-pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+

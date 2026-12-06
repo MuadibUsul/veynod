@@ -1669,74 +1669,82 @@ export default function ConsolePage() {
           </>
         )}
 
+        <div className="sidebar-spacer-upper" aria-hidden="true" />
+
         {sessionMode && sessionToken && selectedWorkspace && (
-          <UpgradeCard
-            apiBase={apiBase}
-            sessionToken={sessionToken}
-            currentTier={selectedWorkspace.tier}
-            onTierChanged={(newTier) => {
-              setWorkspaces((prev) =>
-                prev.map((w) =>
-                  w.id === selectedWorkspace.id ? { ...w, tier: newTier } : w,
-                ),
-              );
-            }}
-          />
+          <div className="sidebar-promo-slot">
+            <UpgradeCard
+              apiBase={apiBase}
+              sessionToken={sessionToken}
+              currentTier={selectedWorkspace.tier}
+              onTierChanged={(newTier) => {
+                setWorkspaces((prev) =>
+                  prev.map((w) =>
+                    w.id === selectedWorkspace.id ? { ...w, tier: newTier } : w,
+                  ),
+                );
+              }}
+            />
+          </div>
         )}
 
-        <div className={`server-chip ${serverOnline === false ? "offline" : ""}`}>
-          <span className={`status-dot ${serverOnline === true ? "live" : serverOnline === false ? "dead" : ""}`} />
-          <span>
-            {serverOnline === null
-              ? t("Checking gateway…")
-              : serverOnline
-                ? `${t("Gateway online")}${ready ? ` · v${ready.version}` : ""}`
-                : t("Gateway unreachable")}
-          </span>
+        <div className="sidebar-spacer-lower" aria-hidden="true" />
+
+        <div className="sidebar-footer-cluster">
+          <div className={`server-chip ${serverOnline === false ? "offline" : ""}`}>
+            <span className={`status-dot ${serverOnline === true ? "live" : serverOnline === false ? "dead" : ""}`} />
+            <span>
+              {serverOnline === null
+                ? t("Checking gateway…")
+                : serverOnline
+                  ? `${t("Gateway online")}${ready ? ` · v${ready.version}` : ""}`
+                  : t("Gateway unreachable")}
+            </span>
+          </div>
+
+          <nav className="sidebar-help" aria-label={t("Help")}>
+            <span>{t("Help")}</span>
+            <a href="/docs/quickstart/" target="_blank" rel="noreferrer">{t("Quickstart")}</a>
+            <a href="/docs/console/" target="_blank" rel="noreferrer">{t("Console tutorial")}</a>
+            <a href="/docs/mcp/" target="_blank" rel="noreferrer">{t("MCP setup")}</a>
+          </nav>
+
+          {sessionMode ? (
+            <div className="session-card">
+              <div className="session-card-head">
+                <span className="session-avatar">
+                  {(sessionUser?.display_name || sessionUser?.email || "?").slice(0, 1).toUpperCase()}
+                </span>
+                <span>
+                  <strong>{sessionUser?.display_name ?? sessionUser?.email}</strong>
+                  <small>{selectedWorkspace?.name}</small>
+                </span>
+              </div>
+              <button type="button" className="button subtle full" onClick={() => void disconnect()}>
+                {t("Sign out")}
+              </button>
+            </div>
+          ) : (
+            <div className="session-card">
+              <div className="session-card-head">
+                <span className="session-avatar"><IconKey size={14} /></span>
+                <span>
+                  <strong>{t("Operator session")}</strong>
+                  <small>{t("Admin token")}</small>
+                </span>
+              </div>
+              <a className="button subtle full" href="/dashboard/growth/">
+                {t("Growth metrics")}
+              </a>
+              <a className="button subtle full" href="/dashboard/connect/">
+                {t("Connection settings")}
+              </a>
+              <button type="button" className="button subtle full" onClick={() => void disconnect()}>
+                {t("Sign out")}
+              </button>
+            </div>
+          )}
         </div>
-
-        <nav className="sidebar-help" aria-label={t("Help")}>
-          <span>{t("Help")}</span>
-          <a href="/docs/quickstart/" target="_blank" rel="noreferrer">{t("Quickstart")}</a>
-          <a href="/docs/console/" target="_blank" rel="noreferrer">{t("Console tutorial")}</a>
-          <a href="/docs/mcp/" target="_blank" rel="noreferrer">{t("MCP setup")}</a>
-        </nav>
-
-        {sessionMode ? (
-          <div className="session-card">
-            <div className="session-card-head">
-              <span className="session-avatar">
-                {(sessionUser?.display_name || sessionUser?.email || "?").slice(0, 1).toUpperCase()}
-              </span>
-              <span>
-                <strong>{sessionUser?.display_name ?? sessionUser?.email}</strong>
-                <small>{selectedWorkspace?.name}</small>
-              </span>
-            </div>
-            <button type="button" className="button subtle full" onClick={() => void disconnect()}>
-              {t("Sign out")}
-            </button>
-          </div>
-        ) : (
-          <div className="session-card">
-            <div className="session-card-head">
-              <span className="session-avatar"><IconKey size={14} /></span>
-              <span>
-                <strong>{t("Operator session")}</strong>
-                <small>{t("Admin token")}</small>
-              </span>
-            </div>
-            <a className="button subtle full" href="/dashboard/growth/">
-              {t("Growth metrics")}
-            </a>
-            <a className="button subtle full" href="/dashboard/connect/">
-              {t("Connection settings")}
-            </a>
-            <button type="button" className="button subtle full" onClick={() => void disconnect()}>
-              {t("Sign out")}
-            </button>
-          </div>
-        )}
       </aside>
 
       <main className="main" id="main-content" tabIndex={-1}>
