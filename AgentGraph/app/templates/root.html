@@ -598,7 +598,7 @@
       </nav>
       <div class="nav-right">
         <a class="lang" href="__LANG_HREF__" hreflang="__SWITCH_HREFLANG__" aria-label="__LANG_LABEL__"><span>__LANG_LABEL__</span></a>
-        <a class="btn btn-primary console-link" href="/dashboard/"><span class="en">Open console</span><span class="zh">打开控制台</span></a>
+        __CONSOLE_NAV_CTA__
       </div>
     </div>
   </header>
@@ -617,7 +617,7 @@
               <span class="zh">跨运行时的多 Agent 协作共享黑板：让 Claude Code、Cursor、Codex、Gemini CLI 通过 MCP 或 REST 共用版本化记忆、任务租约与人工审批。</span>
             </p>
             <div class="cta" style="margin-top:24px">
-              <a class="btn btn-primary btn-lg console-link" href="/dashboard/"><span class="en">Start free</span><span class="zh">免费开始</span></a>
+              __CONSOLE_HERO_CTA__
               <a class="btn btn-plain btn-lg" href="__DOCS_HREF__quickstart/"><span class="en">Read the quickstart</span><span class="zh">阅读快速上手</span></a>
             </div>
           </div>
@@ -949,7 +949,8 @@ __FAQ_SECTION__
         <svg class="mark-big reveal" aria-hidden="true"><use href="#mark"/></svg>
         <h2 class="reveal"><span class="en">One shared blackboard for every agent. <br>Human approval on the final move.</span><span class="zh">让所有 Agent 共用一块黑板， <br>把最终拍板权留在你手里。</span></h2>
         <div class="cta reveal">
-          <a class="btn btn-primary btn-lg console-link" href="/dashboard/"><span class="en">Start free</span><span class="zh">免费开始</span></a>
+          __CONSOLE_FINAL_CTA__
+          <a class="btn btn-plain btn-lg" href="__PRICING_HREF__"><span class="en">View pricing</span><span class="zh">查看定价</span></a>
           <a class="btn btn-plain btn-lg" href="__DOCS_HREF__"><span class="en">Read the docs</span><span class="zh">阅读文档</span></a>
         </div>
       </div>
@@ -1001,8 +1002,23 @@ const ver = document.getElementById("ver");
 if (ver && descriptor.version) ver.textContent = descriptor.version;
 document.getElementById("cli-host").textContent = location.host || "veynod.com";
 const consoleLinks = document.querySelectorAll("a.console-link");
+const LOGIN_URL = "/dashboard/login/";
 if (!descriptor.dashboard) {
   consoleLinks.forEach((link) => link.remove());
+} else {
+  try {
+    const hasSession = Boolean(
+      localStorage.getItem("agentgraph.session_token") ||
+      localStorage.getItem("agentgraph.admin_token")
+    );
+    if (!hasSession) {
+      consoleLinks.forEach((link) => {
+        if (link.dataset.signup === "1") {
+          link.href = LOGIN_URL + "?mode=register";
+        }
+      });
+    }
+  } catch {}
 }
 
 document.querySelectorAll(".code .code-line").forEach((line, index) => {

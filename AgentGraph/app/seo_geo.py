@@ -36,6 +36,7 @@ def llms_index(version: str) -> str:
 ## Core links
 - [Homepage (EN)](https://veynod.com/)
 - [Homepage (ZH)](https://veynod.com/zh/)
+- [Pricing (Free $0, Starter $10/mo, Pro $20/mo, Advanced $100/mo — 7-day free trial)](https://veynod.com/pricing/)
 - [Integrations (Claude Code, Cursor, Codex, Windsurf, OpenCode, Gemini CLI)](https://veynod.com/integrations/)
 - [Documentation](https://veynod.com/docs/)
 - [Live Read-Only Demo](https://veynod.com/demo/)

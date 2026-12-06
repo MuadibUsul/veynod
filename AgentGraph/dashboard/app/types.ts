@@ -649,9 +649,11 @@ export function shortId(value: string, length = 8): string {
 }
 
 export function tierLabel(tier: string): string {
-  if (tier === "free") return formatLanguage === "zh" ? "免费" : "Free";
-  if (tier === "pro") return formatLanguage === "zh" ? "专业版" : "Pro";
-  return formatLanguage === "zh" ? "开发者 · $5" : "Developer · $5";
+  if (tier === "free") return formatLanguage === "zh" ? "免费版" : "Free";
+  if (tier === "starter") return "Starter";
+  if (tier === "pro") return formatLanguage === "zh" ? "Pro 专业版" : "Pro";
+  if (tier === "advanced") return formatLanguage === "zh" ? "Advanced 旗舰版" : "Advanced";
+  return formatLanguage === "zh" ? "Starter" : "Starter";
 }
 
 export function statusLabel(status: string): string {

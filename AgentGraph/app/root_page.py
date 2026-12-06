@@ -569,10 +569,13 @@ def _json_ld(lang: str, version: str) -> str:
             "disambiguatingDescription": DISAMBIGUATING_DESCRIPTION,
             "sameAs": list(ORGANIZATION_SAME_AS),
             "offers": {
-                "@type": "Offer",
-                "price": "0",
+                "@type": "AggregateOffer",
+                "lowPrice": "0",
+                "highPrice": "100",
                 "priceCurrency": "USD",
-                "description": "Free workspace available",
+                "offerCount": 4,
+                "url": f"{SITE}/pricing/",
+                "description": "Free Forever ($0), Starter ($10/mo), Pro ($20/mo), and Advanced ($100/mo) with 7-day free trial",
             },
             "featureList": [
                 "Shared versioned memory with provenance",
@@ -624,6 +627,24 @@ def render_root_page(descriptor: Mapping[str, Any], *, lang: str = "en") -> str:
         "__LANG_LABEL__": "EN" if lang == "zh" else "中文",
         "__DOCS_HREF__": "/zh/docs/" if lang == "zh" else "/docs/",
         "__PRICING_HREF__": "/zh/pricing/" if lang == "zh" else "/pricing/",
+        "__CONSOLE_NAV_CTA__": (
+            '<a class="btn btn-primary console-link" href="/dashboard/">'
+            '<span class="en">Open console</span><span class="zh">打开控制台</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
+        "__CONSOLE_HERO_CTA__": (
+            '<a class="btn btn-primary btn-lg console-link" data-signup="1" href="/dashboard/">'
+            '<span class="en">Start free</span><span class="zh">免费开始</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
+        "__CONSOLE_FINAL_CTA__": (
+            '<a class="btn btn-primary btn-lg console-link" data-signup="1" href="/dashboard/">'
+            '<span class="en">Start free</span><span class="zh">免费开始</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
         "__JSON_LD__": _json_ld(lang, str(descriptor.get("version", ""))),
         "__PRIMITIVES_SECTION__": _primitives_section(lang),
         "__FAQ_SECTION__": _faq_section(lang),

@@ -969,12 +969,12 @@ class AgentTokenUpdateRequest(StrictModel):
 
 class CreateWorkspaceRequest(StrictModel):
     name: str = Field(min_length=1, max_length=128)
-    tier: Literal["free", "developer_5usd", "pro"] = "developer_5usd"
+    tier: Literal["free", "starter", "developer_5usd", "pro", "advanced"] = "developer_5usd"
 
 
 class UpdateWorkspaceRequest(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
-    tier: Literal["free", "developer_5usd", "pro"] | None = None
+    tier: Literal["free", "starter", "developer_5usd", "pro", "advanced"] | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> UpdateWorkspaceRequest:

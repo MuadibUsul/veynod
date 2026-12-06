@@ -1593,18 +1593,31 @@ export default function ConsolePage() {
                 </span>
               </span>
               <span className="workspace-tier">
-                {workspace.tier === "pro"
-                  ? t("Pro")
-                  : workspace.tier === "free"
-                    ? t("Free")
-                    : t("$5")}
+                {workspace.tier === "advanced"
+                  ? "Advanced"
+                  : workspace.tier === "pro"
+                    ? t("Pro")
+                    : workspace.tier === "free"
+                      ? t("Free")
+                      : "Starter"}
               </span>
             </button>
           ))}
         </nav>
 
-        {sessionMode && sessionToken && selectedWorkspace && selectedWorkspace.tier !== "pro" && (
-          <UpgradeCard apiBase={apiBase} sessionToken={sessionToken} />
+        {sessionMode && sessionToken && selectedWorkspace && (
+          <UpgradeCard
+            apiBase={apiBase}
+            sessionToken={sessionToken}
+            currentTier={selectedWorkspace.tier}
+            onTierChanged={(newTier) => {
+              setWorkspaces((prev) =>
+                prev.map((w) =>
+                  w.id === selectedWorkspace.id ? { ...w, tier: newTier } : w,
+                ),
+              );
+            }}
+          />
         )}
 
         <div className={`server-chip ${serverOnline === false ? "offline" : ""}`}>
@@ -2065,9 +2078,10 @@ export default function ConsolePage() {
             <label className="field">
               <span>{t("Tier")}</span>
               <select value={newWorkspaceTier} onChange={(event) => setNewWorkspaceTier(event.target.value)}>
-                <option value="developer_5usd">{t("Developer · $5")}</option>
                 <option value="free">{t("Free")}</option>
+                <option value="starter">Starter</option>
                 <option value="pro">{t("Pro")}</option>
+                <option value="advanced">Advanced</option>
               </select>
             </label>
             <div className="modal-actions">

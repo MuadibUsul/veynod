@@ -691,6 +691,8 @@ async def _ensure_message_quota(session: AsyncSession, principal: Principal) -> 
     tier = principal.workspace.tier
     if tier == "free":
         limit = settings.free_max_messages
+    elif tier == "advanced":
+        limit = settings.advanced_max_messages
     elif tier == "pro":
         limit = settings.pro_max_messages
     else:

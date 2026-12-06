@@ -226,6 +226,13 @@ def render_pricing_page(
 .checkout-btn {{ width: 100%; justify-content: center; cursor: pointer; padding: 10px 16px; font-size: 14px; font-family: inherit; }}
 .pricing-features {{ margin: 20px 0 0; padding: 18px 0 0 18px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 14px; display: flex; flex-direction: column; gap: 8px; }}
 .pricing-notice {{ margin: 0 0 20px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); border: 1px solid rgba(120,86,255,.22); font-size: 13px; color: var(--text); display: none; }}
+.free-band {{
+  margin: 0 0 28px; padding: 18px 22px; border-radius: 16px; background: var(--surface);
+  border: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px 20px;
+}}
+.free-band strong {{ font-size: 15px; color: var(--text); }}
+.free-band p {{ margin: 3px 0 0; font-size: 13.5px; color: var(--text-2); }}
 .pricing-legal {{ font-size: 13px; color: var(--text-3); margin-top: 12px; }}
 .pricing-legal a {{ color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }}
 </style>
@@ -255,6 +262,14 @@ def render_pricing_page(
   {"".join(cards_html)}
 </section>
 
+<div class="free-band">
+  <div>
+    <strong>{"Free 永久免费工作区 · $0" if zh else "Free forever workspace · $0"}</strong>
+    <p>{"无需绑定信用卡，包含 5,000 篇版本化共享文档、20 个状态槽位及完整 MCP / REST 接入能力。" if zh else "No credit card required. Includes 5,000 versioned shared documents, 20 context slots, and full MCP / REST access."}</p>
+  </div>
+  <a class="pill" href="/dashboard/login/?mode=register">{"免费创建工作区" if zh else "Create free workspace"}</a>
+</div>
+
 <p class="pricing-legal">
   {"所有订单由 Paddle.com（Merchant of Record）处理，支持 30 天退款保障。查看 " if zh else "All orders are processed by Paddle.com (Merchant of Record) with a 30-day money-back guarantee. See our "}
   <a href="{"/zh/terms/" if zh else "/terms/"}">{"服务条款" if zh else "Terms of Service"}</a> ·
@@ -271,6 +286,32 @@ def render_pricing_page(
   var noticeEl = document.getElementById("paddle-notice");
   var monthBtn = document.getElementById("toggle-month");
   var yearBtn = document.getElementById("toggle-year");
+  var urlParams = new URLSearchParams(window.location.search || "");
+  var checkoutCtx = {{
+    email: (urlParams.get("email") || "").trim(),
+    workspace_id: (urlParams.get("workspace_id") || "").trim(),
+    tenant_id: (urlParams.get("tenant_id") || "").trim(),
+    user_id: (urlParams.get("user_id") || "").trim()
+  }};
+  if (urlParams.get("interval") === "year") {{
+    interval = "year";
+  }}
+
+  try {{
+    var sessionTok = window.localStorage && window.localStorage.getItem("agentgraph.session_token");
+    if (sessionTok && (!checkoutCtx.workspace_id || !checkoutCtx.email)) {{
+      fetch("/v1/auth/me", {{ headers: {{ "Authorization": "Bearer " + sessionTok }} }})
+        .then(function(r) {{ return r.ok ? r.json() : null; }})
+        .then(function(me) {{
+          if (!me) return;
+          if (!checkoutCtx.email && me.user && me.user.email) checkoutCtx.email = me.user.email;
+          if (!checkoutCtx.user_id && me.user && me.user.id) checkoutCtx.user_id = me.user.id;
+          if (!checkoutCtx.workspace_id && me.workspace && me.workspace.id) checkoutCtx.workspace_id = me.workspace.id;
+          if (!checkoutCtx.tenant_id && me.workspace && me.workspace.tenant_id) checkoutCtx.tenant_id = me.workspace.tenant_id;
+        }})
+        .catch(function() {{}});
+    }}
+  }} catch (e) {{}}
 
   function showNotice(msg) {{
     if (!noticeEl) return;
@@ -295,6 +336,7 @@ def render_pricing_page(
     yearBtn.classList.toggle("active", interval === "year");
   }}
 
+  renderPrices();
   monthBtn.addEventListener("click", function() {{ interval = "month"; renderPrices(); }});
   yearBtn.addEventListener("click", function() {{ interval = "year"; renderPrices(); }});
 
@@ -307,8 +349,13 @@ def render_pricing_page(
       window.Paddle.Initialize({{
         token: cfg.token,
         eventCallback: function(event) {{
-          if (event && event.name === "checkout.completed") {{
+          if (!event) return;
+          if (event.name === "checkout.completed") {{
             window.location.href = "/dashboard/";
+          }} else if (event.name === "checkout.error") {{
+            showNotice(cfg.zh
+              ? "结账通道正在完成商户最终激活审核。你可先免费创建工作区立即使用，或联系 contact@mosiken.org 开通企业订阅。"
+              : "Online checkout is completing final merchant activation. Create a free workspace immediately or email contact@mosiken.org for priority provisioning.");
           }}
         }}
       }});
@@ -338,14 +385,27 @@ def render_pricing_page(
         return;
       }}
       showNotice("");
-      window.Paddle.Checkout.open({{
+      var openOpts = {{
         items: [{{ priceId: priceId, quantity: 1 }}],
         settings: {{
           displayMode: "overlay",
           variant: "one-page",
+          locale: cfg.zh ? "zh" : "en",
           successUrl: window.location.origin + "/dashboard/"
         }}
-      }});
+      }};
+      if (checkoutCtx.email) {{
+        openOpts.customer = {{ email: checkoutCtx.email }};
+      }}
+      var custom = {{}};
+      if (checkoutCtx.workspace_id) custom.workspace_id = checkoutCtx.workspace_id;
+      if (checkoutCtx.tenant_id) custom.tenant_id = checkoutCtx.tenant_id;
+      if (checkoutCtx.user_id) custom.user_id = checkoutCtx.user_id;
+      if (checkoutCtx.email) custom.email = checkoutCtx.email;
+      if (Object.keys(custom).length > 0) {{
+        openOpts.customData = custom;
+      }}
+      window.Paddle.Checkout.open(openOpts);
     }});
   }}
 

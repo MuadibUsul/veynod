@@ -39,6 +39,7 @@ from app.api.admin_routes import router as admin_router
 from app.api.agent_run_page import router as agent_run_page_router
 from app.api.agent_run_routes import router as agent_run_router
 from app.api.auth_routes import router as auth_router
+from app.api.billing_routes import human_billing_router, webhook_router
 from app.api.blob_routes import router as blob_router
 from app.api.code_page import router as code_page_router
 from app.api.code_routes import router as code_router
@@ -274,6 +275,25 @@ async def lifespan(app: FastAPI):
         background.append(
             asyncio.create_task(backup_scheduler_loop(), name="agentgraph-backups")
         )
+    if settings.environment != "test":
+        async def _warm_blob_caches() -> None:
+            await asyncio.sleep(2.0)
+            with suppress(Exception):
+                key = f"llms_full:{settings.app_version}"
+                if _get_blob(key, 3600.0) is None:
+                    async with _llms_full_lock:
+                        if _get_blob(key, 3600.0) is None:
+                            tools = await mcp.list_tools()
+                            await asyncio.to_thread(
+                                lambda: _store_blob(
+                                    key,
+                                    llms_full(settings.app_version) + "\n" + mcp_reference(tools),
+                                )
+                            )
+
+        background.append(
+            asyncio.create_task(_warm_blob_caches(), name="agentgraph-warm-blobs")
+        )
     try:
         if settings.mcp_enabled:
             async with mcp.session_manager.run():
@@ -337,7 +357,8 @@ _CSP = (
     "frame-ancestors 'none'; form-action 'self'; "
     "script-src 'self' 'unsafe-inline' https://accounts.google.com "
     "https://www.gstatic.com https://cdn.jsdelivr.net "
-    "https://cdn.paddle.com https://sandbox-cdn.paddle.com; "
+    "https://cdn.paddle.com https://sandbox-cdn.paddle.com "
+    "https://public.profitwell.com; "
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
     "https://fonts.googleapis.com https://accounts.google.com "
     "https://cdn.paddle.com https://sandbox-cdn.paddle.com; "
@@ -345,8 +366,9 @@ _CSP = (
     "img-src 'self' data: blob: https:; "
     "media-src 'self' data: blob:; "
     "connect-src 'self' https://accounts.google.com "
-    "https://oauth2.googleapis.com https://*.paddle.com; "
-    "frame-src 'self' blob: https://accounts.google.com https://*.paddle.com"
+    "https://oauth2.googleapis.com https://*.paddle.com https://*.profitwell.com; "
+    "frame-src 'self' blob: https://accounts.google.com https://*.paddle.com "
+    "https://*.profitwell.com"
 )
 
 
@@ -473,6 +495,8 @@ app.include_router(federation_admin_router)
 app.include_router(federation_arena_router)
 app.include_router(federation_arena_admin_router)
 app.include_router(auth_router)
+app.include_router(webhook_router)
+app.include_router(human_billing_router)
 app.include_router(human_router)
 app.include_router(org_router)
 app.include_router(stream_router)
@@ -700,8 +724,55 @@ async def robots_txt() -> PlainTextResponse:
     return PlainTextResponse(body, headers={"Cache-Control": "public, max-age=3600"})
 
 
+_blob_cache: dict[str, tuple[float, bytes, bytes, str]] = {}
+_llms_full_lock = asyncio.Lock()
+
+
+def _serve_cached_blob(
+    request: Request,
+    blob: tuple[bytes, bytes, str],
+    media_type: str,
+    cache_control: str,
+) -> Response:
+    raw, gz, etag = blob
+    headers = {
+        "ETag": etag,
+        "Cache-Control": cache_control,
+        "Vary": "Accept-Encoding",
+    }
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    use_gz = "gzip" in request.headers.get("accept-encoding", "").lower() and len(gz) < len(raw)
+    payload = gz if use_gz else raw
+    if use_gz:
+        headers["Content-Encoding"] = "gzip"
+    headers["Content-Length"] = str(len(payload))
+    body = b"" if request.method.upper() == "HEAD" else payload
+    return Response(content=body, media_type=media_type, headers=headers)
+
+
+def _store_blob(key: str, text_body: str) -> tuple[bytes, bytes, str]:
+    raw = text_body.encode("utf-8")
+    gz = gzip.compress(raw, compresslevel=6)
+    etag = '"' + hashlib.sha256(raw).hexdigest()[:24] + '"'
+    _blob_cache[key] = (time.monotonic(), raw, gz, etag)
+    return raw, gz, etag
+
+
+def _get_blob(key: str, ttl: float) -> tuple[bytes, bytes, str] | None:
+    hit = _blob_cache.get(key)
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1], hit[2], hit[3]
+    return None
+
+
 @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
-async def sitemap_xml() -> Response:
+async def sitemap_xml(request: Request) -> Response:
+    use_cache = settings.environment != "test"
+    if use_cache:
+        cached = _get_blob("sitemap", 300.0)
+        if cached is not None:
+            return _serve_cached_blob(request, cached, "application/xml", "public, max-age=300")
     from app.docs_site import NAV
 
     lastmod = _sitemap_lastmod()
@@ -754,6 +825,9 @@ async def sitemap_xml() -> Response:
             "",
         ]
     )
+    if use_cache:
+        blob = _store_blob("sitemap", body)
+        return _serve_cached_blob(request, blob, "application/xml", "public, max-age=300")
     return Response(
         content=body,
         media_type="application/xml",
@@ -762,22 +836,28 @@ async def sitemap_xml() -> Response:
 
 
 @app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
-async def llms_txt() -> PlainTextResponse:
-    return PlainTextResponse(
-        llms_index(settings.app_version),
-        media_type="text/plain",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+async def llms_txt(request: Request) -> Response:
+    key = f"llms:{settings.app_version}"
+    blob = _get_blob(key, 3600.0) or _store_blob(key, llms_index(settings.app_version))
+    return _serve_cached_blob(request, blob, "text/plain; charset=utf-8", "public, max-age=3600")
 
 
 @app.api_route("/llms-full.txt", methods=["GET", "HEAD"], include_in_schema=False)
-async def llms_full_txt() -> PlainTextResponse:
-    tools = await mcp.list_tools()
-    return PlainTextResponse(
-        llms_full(settings.app_version) + "\n" + mcp_reference(tools),
-        media_type="text/plain",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+async def llms_full_txt(request: Request) -> Response:
+    key = f"llms_full:{settings.app_version}"
+    blob = _get_blob(key, 3600.0)
+    if blob is None:
+        async with _llms_full_lock:
+            blob = _get_blob(key, 3600.0)
+            if blob is None:
+                tools = await mcp.list_tools()
+
+                def _build_full() -> tuple[bytes, bytes, str]:
+                    full_text = llms_full(settings.app_version) + "\n" + mcp_reference(tools)
+                    return _store_blob(key, full_text)
+
+                blob = await asyncio.to_thread(_build_full)
+    return _serve_cached_blob(request, blob, "text/plain; charset=utf-8", "public, max-age=3600")
 
 
 @app.api_route("/og.png", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1440,8 +1520,19 @@ async def demo_redirect() -> RedirectResponse:
 
 
 @app.api_route("/demo/", methods=["GET", "HEAD"], include_in_schema=False)
-async def demo_page() -> HTMLResponse:
+async def demo_page(request: Request) -> Response:
     """Public read-only snapshot of the seeded demo workspace."""
+    use_cache = settings.environment != "test"
+    demo_key = f"demo:{settings.demo_workspace_name}"
+    if use_cache:
+        cached = _get_blob(demo_key, 60.0)
+        if cached is not None:
+            resp = _serve_cached_blob(
+                request, cached, "text/html; charset=utf-8", "public, max-age=60"
+            )
+            resp.headers["Link"] = f'<{SEO_SITE_URL}/demo/>; rel="canonical"'
+            return resp
+
     from sqlalchemy import select
 
     from app.database import async_session_factory
@@ -1479,8 +1570,16 @@ async def demo_page() -> HTMLResponse:
                  "assignee": task.assignee, "priority": task.priority}
                 for task in rows
             ]
+    rendered = render_demo_page(documents, tasks, workspace_name=settings.demo_workspace_name)
+    if use_cache:
+        blob = _store_blob(demo_key, rendered)
+        resp = _serve_cached_blob(
+            request, blob, "text/html; charset=utf-8", "public, max-age=60"
+        )
+        resp.headers["Link"] = f'<{SEO_SITE_URL}/demo/>; rel="canonical"'
+        return resp
     return HTMLResponse(
-        render_demo_page(documents, tasks, workspace_name=settings.demo_workspace_name),
+        rendered,
         headers={"Vary": "Accept, Accept-Encoding", "Cache-Control": "public, max-age=60",
                  "Link": f'<{SEO_SITE_URL}/demo/>; rel="canonical"'},
     )

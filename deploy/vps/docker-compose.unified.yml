@@ -41,6 +41,8 @@ services:
       VN_ALLOW_LOCAL_GATE_IN_PROD: "1"
       VN_GATE_MEMORY_MB: ${VN_GATE_MEMORY_MB:-2048}
       VN_FAST_FORWARD_MERGE: "true"
+      VN_OUTBOX_POLL_SECONDS: "1.0"
+      VN_SUBMISSION_POLL_SECONDS: "1.0"
       # The mounted repository is owned by the host deploy user; the container
       # runs as root.  Trust the mount instead of failing every git call.
       GIT_CONFIG_COUNT: "1"
@@ -81,6 +83,7 @@ services:
       VN_ALLOW_LOCAL_GATE_IN_PROD: "1"
       VN_GATE_MEMORY_MB: ${VN_GATE_MEMORY_MB:-2048}
       VN_FAST_FORWARD_MERGE: "true"
+      VN_WORKER_POLL_SECONDS: "2.0"
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: "*"
@@ -140,6 +143,8 @@ services:
       KERNEL_WORKER_HUB_ID: veynod-runtime
       RUNTIME_WORKER_COUNT: ${RUNTIME_WORKER_COUNT:-2}
       RUNTIME_WORKER_LEASE_SECONDS: "120"
+      RUNTIME_WORKER_POLL_SECONDS: "3"
+      RUNTIME_KERNEL_EVENT_INTERVAL_SECONDS: "5"
       RUNTIME_WORKER_METRICS_PORT: "8031"
       RUNTIME_SUBMISSION_DEADLINE_SECONDS: "3600"
       RUNTIME_CONTEXT_TOKEN_BUDGET: "6000"
@@ -207,6 +212,8 @@ services:
       INTERNAL_VIEWS_ENABLED: "false"
       PADDLE_ENV: ${PADDLE_ENV:-production}
       PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-live_e63b0d2d97ddb78eeb1c52fc0f4}
+      PADDLE_API_KEY: ${PADDLE_API_KEY:-}
+      PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - ${BACKUP_HOST_DIR:-./backups/agentgraph}:/backups

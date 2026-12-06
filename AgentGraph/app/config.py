@@ -413,10 +413,13 @@ class Settings(BaseSettings):
     developer_max_slots: int = 100
     pro_max_documents: int = 500_000
     pro_max_slots: int = 1_000
+    advanced_max_documents: int = 2_000_000
+    advanced_max_slots: int = 5_000
     # L3 messaging (M-11): permanent messages are quota-bounded per tier.
     free_max_messages: int = 100_000
     developer_max_messages: int = 1_000_000
     pro_max_messages: int = 10_000_000
+    advanced_max_messages: int = 50_000_000
     # PRD AG-ST-03: documents up to 1 MiB of UTF-8; larger content uses parts.
     max_document_content_bytes: int = 1_048_576
     # Character ceiling for request validation only; the byte limit decides.
@@ -567,6 +570,8 @@ class Settings(BaseSettings):
     def tier_limits(self, tier: str) -> tuple[int, int]:
         if tier == "free":
             return self.free_max_documents, self.free_max_slots
+        if tier == "advanced":
+            return self.advanced_max_documents, self.advanced_max_slots
         if tier == "pro":
             return self.pro_max_documents, self.pro_max_slots
         return self.developer_max_documents, self.developer_max_slots
@@ -574,6 +579,8 @@ class Settings(BaseSettings):
     # --------------------------------------------------------------- paddle
     paddle_client_token: str = "live_e63b0d2d97ddb78eeb1c52fc0f4"
     paddle_env: Literal["sandbox", "production"] = "production"
+    paddle_api_key: str = ""
+    paddle_webhook_secret: str = ""
 
 
 @lru_cache

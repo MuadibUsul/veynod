@@ -53,6 +53,18 @@ export default function LoginPage() {
   );
 
   useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qMode = (params.get("mode") || "").toLowerCase();
+      if (qMode === "register" || qMode === "signup") {
+        setMode("register");
+      }
+      if (params.get("billing") === "open") {
+        sessionStorage.setItem("agentgraph.open_billing", "1");
+      }
+    } catch {
+      // Ignore URL/storage errors.
+    }
     const storedBase = localStorage.getItem(BASE_KEY);
     const base =
       storedBase ||
@@ -245,7 +257,7 @@ export default function LoginPage() {
       <div className="auth-aurora" aria-hidden />
       <div className="auth-grid-layer" aria-hidden />
       <header className="auth-header">
-        <a className="auth-brand" href="/dashboard/">
+        <a className="auth-brand" href="/">
           <span className="auth-brand-mark"><BrandMark size={34} /></span>
           <span>
             <strong>veynod</strong>
@@ -253,6 +265,7 @@ export default function LoginPage() {
           </span>
         </a>
         <div className="auth-header-actions">
+          <a className="auth-docs-link" href="/pricing/">{t("Pricing")}</a>
           <a className="auth-docs-link" href="/docs/">{t("Docs")}</a>
           <LanguageToggle />
         </div>
@@ -445,7 +458,12 @@ export default function LoginPage() {
             </div>
           </div>
           <p className="auth-legal">
-            {t("By continuing, you agree to the workspace terms and acceptable-use policy.")}
+            {t("By continuing, you agree to the workspace terms and acceptable-use policy.")}{" "}
+            <a href="/terms/" style={{ color: "inherit", textDecoration: "underline" }}>Terms</a>
+            {" · "}
+            <a href="/privacy/" style={{ color: "inherit", textDecoration: "underline" }}>Privacy</a>
+            {" · "}
+            <a href="/refunds/" style={{ color: "inherit", textDecoration: "underline" }}>Refunds</a>
           </p>
         </section>
       </main>
