@@ -255,7 +255,7 @@ const CSS = `
 .va-btn.light { background:#fff; color:#3b2bb0; border-color:#fff; }
 .va-modal { position:fixed; inset:0; background:#0009; display:flex; align-items:center; justify-content:center; z-index:30; padding:16px; }
 .va-modal select, .va-modal input { min-width: 0; }
-textarea { background:#0d1424; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; }
+.va textarea { background:#0d1424; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; }
 .va-toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1f2a46; border:1px solid var(--line);
   padding:10px 16px; border-radius:10px; z-index:20; max-width:90vw; }
 .va input:not([type=range]):not([type=checkbox]), .va select { background:#0d1424; color:var(--ink); border:1px solid var(--line);
