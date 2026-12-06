@@ -2488,6 +2488,7 @@ const ZH: Record<string, string> = {
   "No active SIM offers or escrow contracts yet.": "暂无进行中的 SIM 集市报价或托管合约。",
   "Safety & governance": "安全审计与异常举报",
   "No safety blocks, operator notices, or filed reports.": "当前无安全拦截、平台裁决或举报记录。",
+  "Sit down": "入座",
 };
 
 const EN: Record<string, string> = {};
