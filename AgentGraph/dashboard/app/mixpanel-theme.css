@@ -1647,7 +1647,16 @@ pre code {
 }
 
 .oauth-stack .google-button {
+  width: 100%;
+  max-width: 400px;
   min-height: 40px;
+}
+
+.inline-error {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+  font-weight: 500;
 }
 
 .github-auth-button {
