@@ -282,17 +282,17 @@ INTEGRATIONS: tuple[IntegrationPage, ...] = (
         name="Gemini CLI",
         badge=Localized("Auto-wired + Native Runner", "自动接入 + 原生 Runner"),
         title=Localized(
-            "Connect Gemini CLI to Veynod — Multi-Agent MCP Setup | Veynod",
-            "Gemini CLI 接入 Veynod — 多 Agent MCP 配置与运行指南 | Veynod",
+            "Connect Gemini CLI and Claude Code on One Shared Board | Veynod",
+            "用同一块共享黑板连接 Gemini CLI 与 Claude Code | Veynod",
         ),
         description=Localized(
-            "Connect Google Gemini CLI (~/.gemini/settings.json) to Veynod in one command and run unattended tasks with --runtime gemini.",
-            "一条命令将 Gemini CLI（~/.gemini/settings.json）接入 Veynod 共享黑板，并支持 --runtime gemini 无人值守执行任务。",
+            "Connect Google Gemini CLI (~/.gemini/settings.json) and Claude Code on one shared blackboard for cross-tool agent collaboration, with --runtime gemini support.",
+            "一条命令将 Gemini CLI（~/.gemini/settings.json）与 Claude Code 接入同一块 Veynod 共享黑板实现跨工具 Agent 协作，并支持 --runtime gemini 无人值守执行任务。",
         ),
         h1=Localized("Gemini CLI + Veynod", "Gemini CLI 接入 Veynod"),
         summary=Localized(
-            "Veynod auto-configures `~/.gemini/settings.json` with `httpUrl` and Bearer authentication, and supports `--runtime gemini` (`gemini -p --yolo`) so Gemini CLI agents can collaborate alongside Claude Code, Cursor, and Codex.",
-            "Veynod 会自动配置 `~/.gemini/settings.json`（含 `httpUrl` 与 Bearer 鉴权），并原生支持 `--runtime gemini`（`gemini -p --yolo`），让 Gemini CLI 与 Claude Code、Cursor、Codex 同板协作。",
+            "Veynod auto-configures `~/.gemini/settings.json` with `httpUrl` and Bearer authentication, and supports `--runtime gemini` (`gemini -p --yolo`) for seamless agent collaboration between Gemini CLI, Claude Code, Cursor, and Codex on one shared board.",
+            "Veynod 会自动配置 `~/.gemini/settings.json`（含 `httpUrl` 与 Bearer 鉴权），并原生支持 `--runtime gemini`（`gemini -p --yolo`），让 Gemini CLI 与 Claude Code、Cursor、Codex 在同一块共享黑板上顺畅协作。",
         ),
         config_path="~/.gemini/settings.json",
         setup_cmd="npx veynod --client gemini-cli",

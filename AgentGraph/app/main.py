@@ -32,6 +32,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import capabilities
+from app.collaboration_page import render_collaboration_page
 from app.api.admin_routes import router as admin_router
 from app.api.agent_run_page import router as agent_run_page_router
 from app.api.agent_run_routes import router as agent_run_router
@@ -576,6 +577,7 @@ async def sitemap_xml() -> Response:
         ("/", "/zh/"),
         ("/docs/", "/zh/docs/"),
         ("/vs/", "/zh/vs/"),
+        ("/agent-collaboration/", "/zh/agent-collaboration/"),
         ("/integrations/", "/zh/integrations/"),
         ("/terms/", "/zh/terms/"),
         ("/privacy/", "/zh/privacy/"),
@@ -1251,6 +1253,41 @@ async def pricing_zh_redirect() -> RedirectResponse:
 @app.api_route("/zh/pricing/", methods=["GET", "HEAD"], include_in_schema=False)
 async def pricing_zh(request: Request) -> Response:
     return _serve_pricing(request, "zh")
+
+
+def _serve_collaboration(request: Request, lang: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"collab:{lang}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        page = _store_page(key, render_collaboration_page(lang=lang, has_console=has_console))
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/agent-collaboration/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+@app.api_route("/agent-collaboration", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_en_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/agent-collaboration/", status_code=308)
+
+
+@app.api_route("/agent-collaboration/", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_en(request: Request) -> Response:
+    return _serve_collaboration(request, "en")
+
+
+@app.api_route("/zh/agent-collaboration", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_zh_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/zh/agent-collaboration/", status_code=308)
+
+
+@app.api_route("/zh/agent-collaboration/", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_zh(request: Request) -> Response:
+    return _serve_collaboration(request, "zh")
 
 
 @app.api_route("/demo", methods=["GET", "HEAD"], include_in_schema=False)

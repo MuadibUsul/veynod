@@ -772,6 +772,8 @@ def render_vs_hub(lang: str = "en", has_console: bool = True) -> str:
         f'<a class="pill primary" href="{"/zh/docs/quickstart/" if zh else "/docs/quickstart/"}">'
         f'{"快速上手 npx veynod" if zh else "Get started with npx veynod"}</a>'
         f'<a class="pill" href="/demo/">{"查看在线演示" if zh else "Live read-only demo"}</a>'
+        f'<a class="pill" href="{"/zh/agent-collaboration/" if zh else "/agent-collaboration/"}">'
+        f'{"Agent 协作 vs 编排/Harness/集群" if zh else "Agent collaboration vs. orchestration &amp; harness"}</a>'
         f"</div>"
         f'<section class="card-grid">{cards}</section>'
     )

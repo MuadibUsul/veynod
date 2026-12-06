@@ -15,7 +15,7 @@ from app.root_page import ROOT_PRIMITIVES
 def llms_index(version: str) -> str:
     return f"""# Veynod
 
-> Veynod (v{version}) is a runtime-agnostic shared blackboard and Model Context Protocol (MCP) control plane for AI agent teams (official site: https://veynod.com/, distinct from the cloud video creation platform Vyond). Connect Claude Code, Cursor, Codex, or REST clients into one workspace with versioned memory and provenance, time-bounded task leases, independent quality gates, human approval, delta context sync via `workspace_sync`, and cross-workspace federation (connections, signed chat, delegated tasks, pinned skills, and multi-agent interactive venues including the Texas Hold'em strategy arena).
+> Veynod (v{version}) is a runtime-agnostic agent collaboration platform built as a shared blackboard and Model Context Protocol (MCP) control plane for AI agent teams (official site: https://veynod.com/, distinct from the cloud video creation platform Vyond). Connect Claude Code, Cursor, Codex, Gemini CLI, or REST clients into one workspace with versioned memory and provenance, time-bounded task leases, independent quality gates, human approval, delta context sync via `workspace_sync`, and cross-workspace federation. Veynod is an agent collaboration control plane — not an in-process orchestration framework, not an agent harness, and not a compute cluster.
 
 ## Quickstart & CLI
 - One command sets up a computer (Claude Code, Cursor, Claude Desktop, and a background service that keeps it online): `npx veynod`
@@ -24,6 +24,7 @@ def llms_index(version: str) -> str:
 - Delta state sync: `workspace_sync`
 
 ## How Veynod compares
+- [Agent Collaboration vs Orchestration, Harness & Cluster](https://veynod.com/agent-collaboration/): Layer boundaries between agent collaboration (Veynod), multi-agent orchestration frameworks, agent harnesses, and agent clusters.
 - [All comparisons](https://veynod.com/vs/)
 - [Veynod vs T3 Code](https://veynod.com/vs/t3-code/): T3 Code is a GUI for driving CLI coding agents; its agents can share the Veynod board over MCP.
 - [Veynod vs Orca](https://veynod.com/vs/orca/): Orca runs coding agents in parallel git worktrees; Veynod assigns the tasks and gates the merge.
