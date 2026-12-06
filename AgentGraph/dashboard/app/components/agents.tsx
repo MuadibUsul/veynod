@@ -6,7 +6,9 @@ import { useI18n } from "../i18n";
 import type { AgentToken, ApiRequest, DirectoryEntry } from "../types";
 import { relativeTime } from "../types";
 import { AgentOnboardingBadge } from "./onboarding";
+import { HostsPanel } from "./hosts-panel";
 import {
+  CopyButton,
   Empty,
   IconAgents,
   IconKey,
@@ -117,6 +119,7 @@ export function AgentsView({
   tokens,
   computerKeys = 0,
   directory = [],
+  sessionMode = true,
   request,
   onRefresh,
   onKey,
@@ -127,6 +130,7 @@ export function AgentsView({
   tokens: AgentToken[];
   computerKeys?: number;
   directory?: DirectoryEntry[];
+  sessionMode?: boolean;
   request: ApiRequest;
   onRefresh: () => Promise<void>;
   onKey: (key: string, name: string, token?: AgentToken) => void;
@@ -480,20 +484,31 @@ export function AgentsView({
 
   return (
     <div className="tab-stack">
-      <details className="role-help">
-        <summary>{t("What each role can do")}</summary>
-        <div className="role-grid">
-          {ROLES.map((item) => (
-            <div className="role-card" key={item.role}>
-              <div className="role-card-head">
-                <RolePill role={item.role} />
-                {item.role === "SCOUT" && <IconLock size={13} />}
-              </div>
-              <p>{t(item.text)}</p>
-            </div>
-          ))}
+      <section className="agent-quick-connect">
+        <div className="agent-quick-copy">
+          <div className="agent-quick-eyebrow">
+            <i className="lamp green" />
+            <span>{t("Fastest setup · 30 seconds")}</span>
+          </div>
+          <h2>{t("Connect a computer or MCP client")}</h2>
+          <p>{t("Run one command on any machine with Claude Code or Codex installed, or mint a standalone MCP / API token.")}</p>
         </div>
-      </details>
+        <div className="agent-quick-actions">
+          <div className="agent-cli-box">
+            <code>npx veynod@latest</code>
+            <CopyButton value="npx veynod@latest" label={t("Copy")} />
+          </div>
+          <button type="button" className="button primary small" onClick={() => setShowCreate(true)}>
+            <IconPlus /> {t("Mint token")}
+          </button>
+          <a className="button ghost small" href="/docs/mcp/" target="_blank" rel="noreferrer">
+            {t("MCP guide")} ↗
+          </a>
+        </div>
+      </section>
+
+      <HostsPanel request={request} notify={notify} refreshKey={tokens.length} canManage={sessionMode}
+        waitingForQuota={0} />
 
       <section className="card">
         <div className="card-head">
@@ -875,27 +890,37 @@ export function AgentsView({
               <input value={editNamespaces} onChange={(e) => setEditNamespaces(e.target.value)} />
               <small className="field-hint">{t("Comma-separated; * allows every namespace.")}</small>
             </label>
-            <label className="field">
-              <span>{t("Add permissions")}</span>
-              <input
-                value={editAdd}
-                onChange={(e) => setEditAdd(e.target.value)}
-                placeholder="doc:create"
-                list="permission-options"
-              />
-            </label>
-            <label className="field">
-              <span>{t("Remove permissions")}</span>
-              <input
-                value={editRemove}
-                onChange={(e) => setEditRemove(e.target.value)}
-                placeholder="proposal:vote"
-                list="permission-options"
-              />
-              <small className="field-hint">
-                {t("Comma-separated. Removals are inherited by every token this one issues.")}
-              </small>
-            </label>
+            <details className="fed-fold" style={{ marginTop: 8 }}>
+              <summary>
+                <span>{t("Advanced permission overrides")}</span>
+                <span className="flow-aside">
+                  {(editAdd.trim() || editRemove.trim()) ? t("Customized") : t("Optional")}
+                </span>
+              </summary>
+              <div style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
+                <label className="field">
+                  <span>{t("Add permissions")}</span>
+                  <input
+                    value={editAdd}
+                    onChange={(e) => setEditAdd(e.target.value)}
+                    placeholder="doc:create"
+                    list="permission-options"
+                  />
+                </label>
+                <label className="field">
+                  <span>{t("Remove permissions")}</span>
+                  <input
+                    value={editRemove}
+                    onChange={(e) => setEditRemove(e.target.value)}
+                    placeholder="proposal:vote"
+                    list="permission-options"
+                  />
+                  <small className="field-hint">
+                    {t("Comma-separated. Removals are inherited by every token this one issues.")}
+                  </small>
+                </label>
+              </div>
+            </details>
             <datalist id="permission-options">
               {PERMISSIONS.map((item) => (
                 <option key={item} value={item} />
@@ -1064,6 +1089,23 @@ export function AgentsView({
           </form>
         </Modal>
       )}
+      <details className="fed-fold">
+        <summary>
+          <span>{t("What each role can do")}</span>
+          <span className="flow-aside">SCOUT · ANALYST · AUDITOR · EXECUTOR</span>
+        </summary>
+        <div className="role-grid" style={{ padding: 14 }}>
+          {ROLES.map((item) => (
+            <div className="role-card" key={item.role}>
+              <div className="role-card-head">
+                <RolePill role={item.role} />
+                {item.role === "SCOUT" && <IconLock size={13} />}
+              </div>
+              <p>{t(item.text)}</p>
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

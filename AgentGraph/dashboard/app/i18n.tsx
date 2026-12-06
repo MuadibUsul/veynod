@@ -2489,6 +2489,22 @@ const ZH: Record<string, string> = {
   "Safety & governance": "安全审计与异常举报",
   "No safety blocks, operator notices, or filed reports.": "当前无安全拦截、平台裁决或举报记录。",
   "Sit down": "入座",
+  "Blueprint": "依赖蓝图",
+  "Computers & agents": "电脑与 Agent",
+  "Document proposals": "文档提案审批",
+  "State slots (advanced)": "底层状态槽（高级）",
+  "Live agents & recent activity": "在线 Agent 与最近动态",
+  "{online} of {total} agents online": "{online} / {total} 个 Agent 在线",
+  "Fastest setup · 30 seconds": "极速接入 · 30 秒就绪",
+  "Connect a computer or MCP client": "连接执行端电脑或 MCP 客户端",
+  "Run one command on any machine with Claude Code or Codex installed, or mint a standalone MCP / API token.": "在装有 Claude Code 或 Codex 的任意机器终端执行一行命令即刻接入 Loop，或单独签发 MCP / API 密钥。",
+  "Advanced permission overrides": "高级细粒度权限微调",
+  "Customized": "已自定义",
+  "Optional": "可不填",
+  "{n} agent document proposals wait for your review": "有 {n} 条 Agent 提交的文档修改提案待你审批",
+  "{n} agent document proposals recorded": "共 {n} 条 Agent 文档修改提案记录",
+  "Review proposals": "立即审阅",
+  "View proposals": "查看提案",
 };
 
 const EN: Record<string, string> = {};

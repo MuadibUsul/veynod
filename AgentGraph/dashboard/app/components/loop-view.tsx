@@ -8,7 +8,6 @@ import { relativeTime } from "../types";
 import { ArchivePanel } from "./archive-panel";
 import { AutomationModeCard } from "./automation";
 import { Pipeline, Roster, Timeline, waited, type Overview } from "./flow-view";
-import { HostsPanel } from "./hosts-panel";
 import { useWorkspaceStream, type StreamEvent } from "./use-workspace-stream";
 
 /*
@@ -153,6 +152,7 @@ export function LoopView({
   waitingReview,
   onOpenTasks,
   onOpenTask,
+  onOpenComputers,
   onOpenSituation,
   onOpenDiagram,
   onOpenDeploys,
@@ -166,6 +166,7 @@ export function LoopView({
   waitingReview: number;
   onOpenTasks: () => void;
   onOpenTask: (key: string) => void;
+  onOpenComputers: () => void;
   onOpenSituation: () => void;
   onOpenDiagram: (key: string, chunk?: string) => void;
   /** Deploys live under Settings > Deploys. */
@@ -180,8 +181,6 @@ export function LoopView({
   const [editingMode, setEditingMode] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [howSupervise, setHowSupervise] = useState(false);
-  const [hostsKey, setHostsKey] = useState(0);
-  const [tab, setTab] = useState<"pipeline" | "computers" | "activity">("pipeline");
   const [showAllNeeds, setShowAllNeeds] = useState(false);
 
   const load = useCallback(async () => {
@@ -219,7 +218,6 @@ export function LoopView({
     if (!RELOAD_ON.test(kind) && event.table !== "collab_tasks") return;
     window.clearTimeout(refresh.current);
     refresh.current = window.setTimeout(() => {
-      setHostsKey((value) => value + 1);
       void load();
     }, 800);
   }, [load]);
@@ -319,7 +317,7 @@ export function LoopView({
       action: reason === "no_supervisor_host"
         ? { label: t("How"), run: () => setHowSupervise((value) => !value) }
         : NEEDS_A_COMPUTER.has(reason)
-          ? { label: t("Computers"), run: () => setTab("computers") }
+          ? { label: t("Computers"), run: onOpenComputers }
           : keys[0] ? { label: t("Open it"), run: () => onOpenTask(keys[0]) } : undefined,
     });
   }
@@ -332,7 +330,6 @@ export function LoopView({
       action: { label: t("Situation"), run: onOpenSituation },
     });
   }
-  const quotaWaiting = unplaced.filter((item) => item.reason === "hosts_out_of_quota").length;
   const noSupervisor = unplaced.some((item) => item.reason === "no_supervisor_host");
   const today = overview?.today;
   const visibleNeeds = showAllNeeds ? needs : needs.slice(0, 5);
@@ -422,43 +419,27 @@ export function LoopView({
         </section>
       )}
 
-      <div className="loop-tabs" role="tablist" aria-label={t("Loop views")}>
-        <button type="button" role="tab" aria-selected={tab === "pipeline"}
-          className={`loop-tab${tab === "pipeline" ? " active" : ""}`} onClick={() => setTab("pipeline")}>
-          {t("Pipeline")}
-          {overview && <span className="loop-tab-count">{overview.open}</span>}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "computers"}
-          className={`loop-tab${tab === "computers" ? " active" : ""}`} onClick={() => setTab("computers")}>
-          {t("Computers")}
-          {quotaWaiting > 0 && <span className="loop-tab-dot amber" />}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "activity"}
-          className={`loop-tab${tab === "activity" ? " active" : ""}`} onClick={() => setTab("activity")}>
-          {t("Activity")}
-          {overview && <span className="loop-tab-count">{onlineAgents}/{overview.agents.length}</span>}
-        </button>
-      </div>
-
-      {tab === "pipeline" && (
-        overview ? (
+      {overview ? (
+        <>
           <Pipeline overview={overview} live={live} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram}
             onOpenArchive={() => setArchiveOpen(true)} />
-        ) : (
-          <section className="lin-list" aria-busy="true"><div className="skeleton block" /></section>
-        )
-      )}
-
-      {tab === "computers" && (
-        <HostsPanel request={request} notify={notify} refreshKey={hostsKey} canManage={sessionMode}
-          waitingForQuota={quotaWaiting} />
-      )}
-
-      {tab === "activity" && overview && (
-        <div className="loop-pair loop-duo">
-          <Roster agents={overview.agents} />
-          <Timeline events={overview.timeline} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram} />
-        </div>
+          {(overview.agents.length > 0 || overview.timeline.length > 0) && (
+            <details className="fed-fold">
+              <summary>
+                <span>{t("Live agents & recent activity")}</span>
+                <span className="flow-aside">
+                  {t("{online} of {total} agents online", { online: onlineAgents, total: overview.agents.length })}
+                </span>
+              </summary>
+              <div className="loop-pair loop-duo" style={{ padding: 14 }}>
+                <Roster agents={overview.agents} />
+                <Timeline events={overview.timeline} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram} />
+              </div>
+            </details>
+          )}
+        </>
+      ) : (
+        <section className="lin-list" aria-busy="true"><div className="skeleton block" /></section>
       )}
 
       {archiveOpen && (

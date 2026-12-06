@@ -16,7 +16,6 @@ import {
   IconChevron,
   IconDocuments,
   IconFederation,
-  IconGraph,
   IconLayers,
   IconPulse,
   IconClose,
@@ -222,7 +221,7 @@ type Tab =
 // Settings lists its sections on the left (Linear / Claude Code style): what the
 // workspace is and may do, how its work ships, then what waits for review and
 // what it has recorded.
-const LOOP_SECTIONS: Tab[] = ["loop", "tasks", "agents", "situation"];
+const LOOP_SECTIONS: Tab[] = ["loop", "tasks", "agents", "diagram", "situation"];
 const SETTINGS_SECTIONS: Tab[] = [
   "access", "policies", "deploys", "operations", "governance", "blackboard", "audit",
 ];
@@ -275,7 +274,7 @@ export default function ConsolePage() {
   const [humanUsers, setHumanUsers] = useState<HumanUser[]>([]);
   const [audit, setAudit] = useState<AuditPayload>({ batches: [], diffs: [] });
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [tab, setTab] = useState<Tab>("diagram");
+  const [tab, setTab] = useState<Tab>("loop");
   const [lastSettings, setLastSettings] = useState<Tab>("access");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   useEffect(() => {
@@ -288,12 +287,12 @@ export default function ConsolePage() {
       const requested = new URLSearchParams(window.location.search).get("tab");
       if (requested === "federation" || requested === "loop" || requested === "documents" || requested === "diagram") {
         setTab(requested);
-        if (requested === "loop") void import("./components/loop-view");
-        else if (requested === "documents") void import("./components/documents");
+        if (requested === "documents") void import("./components/documents");
         else if (requested === "federation") void import("./components/federation");
-        else void import("./components/diagram-view");
+        else if (requested === "diagram") void import("./components/diagram-view");
+        else void import("./components/loop-view");
       } else {
-        void import("./components/diagram-view");
+        void import("./components/loop-view");
       }
     } catch {
       // Ignore malformed URLs.
@@ -451,6 +450,8 @@ export default function ConsolePage() {
       setSelectedDoc(null);
       setSelectedDocKey(null);
       lastEventIdRef.current = null;
+      docsLoadedForRef.current = null;
+      secondaryLoadedForRef.current = null;
       void loadWorkspace(selectedId, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -835,8 +836,8 @@ export default function ConsolePage() {
       }
     }
 
-    // Phase 1: load only the essential shell (4 lightweight calls instead of 15)
-    // so switching workspaces renders immediately without saturating connections.
+    // Phase 1: prioritize workspace stats so LoopView paints immediately without bandwidth contention;
+    // load tasks/documents synchronously only if the user opened those tabs directly.
     await Promise.all([
       loadOne(
         "stats",
@@ -844,6 +845,7 @@ export default function ConsolePage() {
         (nextStats) => {
           setStats(nextStats);
           setLoading(false);
+          setDocTotal((prev) => prev || nextStats.documents);
           setWorkspaces((current) =>
             current.map((workspace) =>
               workspace.id === id
@@ -861,20 +863,19 @@ export default function ConsolePage() {
         },
         true,
       ),
-      loadOne(
-        "tasks",
-        () =>
-          call<{ items: TaskSummary[] }>(
-            `/v1/admin/workspaces/${id}/tasks?limit=500`,
-          ),
-        (value) => setTasks(value.items),
-        true,
-      ),
-      loadOne(
-        "directory",
-        () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
-        (value) => setDirectory(value.items),
-      ),
+      ...(tab === "tasks"
+        ? [
+            loadOne(
+              "tasks",
+              () =>
+                call<{ items: TaskSummary[] }>(
+                  `/v1/admin/workspaces/${id}/tasks?limit=500`,
+                ),
+              (value) => setTasks(value.items),
+              true,
+            ),
+          ]
+        : []),
       ...(tab === "documents" || tab === "blackboard"
         ? [
             loadOne(
@@ -884,6 +885,7 @@ export default function ConsolePage() {
                   `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
                 ),
               (value) => {
+                docsLoadedForRef.current = id;
                 setDocuments(value.items);
                 setDocTotal(value.total ?? value.items.length);
                 setDocCursor(value.next_cursor ?? null);
@@ -898,27 +900,28 @@ export default function ConsolePage() {
       setError(failures[0] ?? null);
     }
 
-    // Phase 2: fetch documents/proposals count in background without blocking first render;
-    // defer the 10 Settings-only endpoints until the user visits Settings / Agents / Situation.
-    if (tab !== "documents" && tab !== "blackboard") {
+    // Phase 2: non-blocking badge counts (tasks, directory, proposals);
+    // documents list (200 rows) stays deferred until Documents is actually opened!
+    if (tab !== "tasks") {
       void loadOne(
-        "documents",
+        "tasks",
         () =>
-          call<DocumentPage>(
-            `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+          call<{ items: TaskSummary[] }>(
+            `/v1/admin/workspaces/${id}/tasks?limit=200`,
           ),
-        (value) => {
-          setDocuments(value.items);
-          setDocTotal(value.total ?? value.items.length);
-          setDocCursor(value.next_cursor ?? null);
-        },
+        (value) => setTasks(value.items),
       );
     }
+    void loadOne(
+      "directory",
+      () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
+      (value) => setDirectory(value.items),
+    );
     void loadOne(
       "proposals",
       () =>
         call<{ items: Proposal[] }>(
-          `/v1/admin/workspaces/${id}/proposals?limit=100`,
+          `/v1/admin/workspaces/${id}/proposals?limit=50`,
         ),
       (value) => setProposals(value.items),
     );
@@ -928,6 +931,7 @@ export default function ConsolePage() {
   }
 
   const secondaryLoadedForRef = useRef<string | null>(null);
+  const docsLoadedForRef = useRef<string | null>(null);
 
   async function loadSecondaryWorkspace(id: string, force = false) {
     if (!force && secondaryLoadedForRef.current === id) return;
@@ -965,6 +969,20 @@ export default function ConsolePage() {
     if (!selectedId || !connected) return;
     if (SETTINGS_SECTIONS.includes(tab) || tab === "agents" || tab === "situation") {
       void loadSecondaryWorkspace(selectedId);
+    }
+    if ((tab === "documents" || tab === "blackboard") && docsLoadedForRef.current !== selectedId) {
+      docsLoadedForRef.current = selectedId;
+      void api<DocumentPage>(
+        `/v1/admin/workspaces/${selectedId}/documents?${documentQuery(200, null)}`,
+      )
+        .then((value) => {
+          setDocuments(value.items);
+          setDocTotal(value.total ?? value.items.length);
+          setDocCursor(value.next_cursor ?? null);
+        })
+        .catch(() => {
+          docsLoadedForRef.current = null;
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, selectedId, connected]);
@@ -1439,30 +1457,35 @@ export default function ConsolePage() {
   type Section = { id: Tab; label: string; count?: number; alert?: number };
   const pendingProposals = proposals.filter((item) => item.status === "PENDING").length;
   const loopSections: Section[] = [
-    { id: "loop", label: t("Overview") },
+    { id: "loop", label: t("Pipeline") },
     { id: "tasks", label: t("Tasks"), count: tasks.length, alert: approvals.length },
-    { id: "agents", label: t("Agents"), count: agents.length },
-    { id: "situation", label: t("Situation") },
+    {
+      id: "agents",
+      label: t("Computers & agents"),
+      count: (agents.length + computerKeys) || undefined,
+    },
+    { id: "diagram", label: t("Blueprint") },
+    ...(tab === "situation" ? [{ id: "situation" as Tab, label: t("Situation") }] : []),
   ];
   const settingsSections: Section[] = [
-    { id: "governance", label: t("Proposals"), count: pendingProposals, alert: pendingProposals },
+    { id: "access", label: t("Access & budget"), count: humanUsers.length },
     { id: "policies", label: t("Policies"), count: policies.length },
+    { id: "deploys", label: t("Deploys") },
     {
       id: "operations",
       label: t("Operations"),
       count: webhooks.length + actions.length,
       alert: actions.filter((item) => item.status === "PENDING_APPROVAL").length,
     },
-    { id: "access", label: t("Access & budget"), count: humanUsers.length },
-    { id: "deploys", label: t("Deploys") },
-    { id: "blackboard", label: t("State slots"), count: slots.length },
+    { id: "governance", label: t("Document proposals"), count: pendingProposals, alert: pendingProposals },
     { id: "audit", label: t("History"), count: audit.total_batches ?? audit.batches.length },
+    { id: "blackboard", label: t("State slots (advanced)"), count: slots.length },
   ];
   const pickSections = (ids: Tab[]) => ids.flatMap((id) => settingsSections.filter((item) => item.id === id));
   const settingsGroups: SettingsNavGroup[] = [
     { label: t("Workspace"), items: pickSections(["access", "policies"]) },
     { label: t("Shipping"), items: pickSections(["deploys", "operations"]) },
-    { label: t("Review and records"), items: pickSections(["governance", "blackboard", "audit"]) },
+    { label: t("Review and records"), items: pickSections(["governance", "audit", "blackboard"]) },
   ];
   const SETTINGS_ABOUT: Partial<Record<Tab, string>> = {
     access: t("Who can sign in, what the workspace may spend, and whether the operator can read it."),
@@ -1479,15 +1502,14 @@ export default function ConsolePage() {
   const openMore = (next?: Tab) => setTab(next ?? lastSettings);
   const navItems: Array<{ id: string; label: string; active: boolean; alert?: number; icon: JSX.Element;
     go: () => void }> = [
-    { id: "diagram", label: t("Diagram"), active: tab === "diagram", icon: <IconGraph />,
-      go: () => setTab("diagram") },
     { id: "loop", label: t("Loop"), active: inLoop, alert: approvals.length, icon: <IconPulse />,
       go: () => setTab("loop") },
+    { id: "documents", label: t("Documents"), active: tab === "documents",
+      alert: pendingProposals || undefined, icon: <IconDocuments />,
+      go: () => setTab("documents") },
     { id: "federation", label: t("Federation"), active: tab === "federation",
       icon: <IconFederation />, go: () => setTab("federation") },
-    { id: "documents", label: t("Documents"), active: tab === "documents", icon: <IconDocuments />,
-      go: () => setTab("documents") },
-    { id: "more", label: t("Settings"), active: inSettings, alert: pendingProposals || undefined,
+    { id: "more", label: t("Settings"), active: inSettings,
       icon: <IconLayers />, go: () => openMore() },
   ];
   const place = navItems.find((item) => item.active)?.label;
@@ -1541,69 +1563,93 @@ export default function ConsolePage() {
           </nav>
         )}
 
-        <div className="sidebar-head">
-          <span>{t("Workspaces")}</span>
-          {!sessionMode && (
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setShowCreateWorkspace(true)}
-              disabled={!connected}
-              aria-label={t("Create workspace")}
-              title={t("Create workspace")}
-            >
-              <IconPlus size={15} />
-            </button>
-          )}
-        </div>
+        {(!sessionMode || workspaces.length > 1) ? (
+          <>
+            <div className="sidebar-head">
+              <span>{t("Workspaces")}</span>
+              {!sessionMode && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setShowCreateWorkspace(true)}
+                  disabled={!connected}
+                  aria-label={t("Create workspace")}
+                  title={t("Create workspace")}
+                >
+                  <IconPlus size={15} />
+                </button>
+              )}
+            </div>
 
-        <nav className="workspace-list" aria-label={t("Workspaces")}>
-          {!connected && <div className="list-hint">{t("Connect below to load workspaces.")}</div>}
-          {connected && workspaces.length === 0 && (
-            <div className="list-hint">{t("No workspaces yet. Create one to begin.")}</div>
-          )}
-          {workspaces.map((workspace) => (
-            <button
-              key={workspace.id}
-              type="button"
-              className={`workspace-item ${workspace.id === selectedId ? "active" : ""}`}
-              onClick={() => setSelectedId(workspace.id)}
-              aria-current={workspace.id === selectedId ? "true" : undefined}
-            >
-              <span className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</span>
-              <span className="workspace-meta">
-                <span className="workspace-name">
-                  {!sessionMode && workspace.private && (
-                    <span
-                      className="workspace-lock"
-                      title={workspace.support_access_until
-                        ? t("Private · support access open")
-                        : t("Private: counts only")}
-                    >
-                      <IconLock size={11} />
+            <nav className="workspace-list" aria-label={t("Workspaces")}>
+              {!connected && <div className="list-hint">{t("Connect below to load workspaces.")}</div>}
+              {connected && workspaces.length === 0 && (
+                <div className="list-hint">{t("No workspaces yet. Create one to begin.")}</div>
+              )}
+              {workspaces.map((workspace) => (
+                <button
+                  key={workspace.id}
+                  type="button"
+                  className={`workspace-item ${workspace.id === selectedId ? "active" : ""}`}
+                  onClick={() => setSelectedId(workspace.id)}
+                  aria-current={workspace.id === selectedId ? "true" : undefined}
+                >
+                  <span className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="workspace-meta">
+                    <span className="workspace-name">
+                      {!sessionMode && workspace.private && (
+                        <span
+                          className="workspace-lock"
+                          title={workspace.support_access_until
+                            ? t("Private · support access open")
+                            : t("Private: counts only")}
+                        >
+                          <IconLock size={11} />
+                        </span>
+                      )}
+                      {workspace.name}
                     </span>
-                  )}
-                  {workspace.name}
-                </span>
-                <span className="workspace-stats">
-                  {t("{docs} docs · {tasks} tasks", {
-                    docs: formatNumber(workspace.documents),
-                    tasks: formatNumber(workspace.tasks),
-                  })}
-                </span>
+                    <span className="workspace-stats">
+                      {t("{docs} docs · {tasks} tasks", {
+                        docs: formatNumber(workspace.documents),
+                        tasks: formatNumber(workspace.tasks),
+                      })}
+                    </span>
+                  </span>
+                  <span className="workspace-tier">
+                    {workspace.tier === "advanced"
+                      ? "Advanced"
+                      : workspace.tier === "pro"
+                        ? t("Pro")
+                        : workspace.tier === "free"
+                          ? t("Free")
+                          : "Starter"}
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </>
+        ) : (
+          selectedWorkspace && (
+            <div className="sidebar-ws-compact">
+              <span className="workspace-stats">
+                {t("{docs} docs · {tasks} tasks", {
+                  docs: formatNumber(selectedWorkspace.documents),
+                  tasks: formatNumber(selectedWorkspace.tasks),
+                })}
               </span>
               <span className="workspace-tier">
-                {workspace.tier === "advanced"
+                {selectedWorkspace.tier === "advanced"
                   ? "Advanced"
-                  : workspace.tier === "pro"
+                  : selectedWorkspace.tier === "pro"
                     ? t("Pro")
-                    : workspace.tier === "free"
+                    : selectedWorkspace.tier === "free"
                       ? t("Free")
                       : "Starter"}
               </span>
-            </button>
-          ))}
-        </nav>
+            </div>
+          )
+        )}
 
         {sessionMode && sessionToken && selectedWorkspace && (
           <UpgradeCard
@@ -1908,6 +1954,7 @@ export default function ConsolePage() {
                       waitingReview={approvals.length}
                       onOpenTasks={() => setTab("tasks")}
                       onOpenTask={(key) => void openTaskByKey(key)}
+                      onOpenComputers={() => setTab("agents")}
                       onOpenSituation={() => setTab("situation")}
                       onOpenDeploys={() => setTab("deploys")}
                       onOpenDiagram={(diagram, chunk) => {
@@ -1938,49 +1985,68 @@ export default function ConsolePage() {
                     <FederationView request={api} notify={setNotice} sessionMode={sessionMode} />
                   )}
                   {tab === "documents" && (
-                    <DocumentsView
-                      workspaceId={selectedWorkspace.id}
-                      apiBase={apiBase}
-                      credential={sessionMode ? sessionToken : adminToken}
-                      sessionMode={sessionMode}
-                      documents={documents}
-                      total={docTotal}
-                      namespaceCounts={stats?.document_namespaces ?? {}}
-                      loadingMore={docLoadingMore}
-                      onLoadMore={() => void loadMoreDocuments()}
-                      filters={docFilters}
-                      onFiltersChange={(next) => void applyDocumentFilters(next)}
-                      selected={selectedDoc}
-                      request={api}
-                      onSelect={openDocument}
-                      onRefreshWorkspace={() => void refreshDocsAndStats(selectedWorkspace.id)}
-                      onRemoved={(docKey) => {
-                        if (selectedDocKey === docKey) {
-                          setSelectedDoc(null);
-                          setSelectedDocKey(null);
-                        }
-                        setDocuments((current) =>
-                          current.filter((item) => item.doc_key !== docKey),
-                        );
-                        setDocTotal((total) => Math.max(0, total - 1));
-                      }}
-                      onUpdated={(doc) => {
-                        setSelectedDoc(doc);
-                        setSelectedDocKey(doc.doc_key);
-                        setDocuments((current) => {
-                          const exists = current.some(
-                            (item) => item.id === doc.id || item.doc_key === doc.doc_key,
+                    <>
+                      {proposals.length > 0 && (
+                        <div className={`doc-proposals-bar${pendingProposals > 0 ? " pending" : ""}`}>
+                          <span className="doc-proposals-copy">
+                            <i className={`lamp ${pendingProposals > 0 ? "amber" : "cyan"}`} />
+                            {pendingProposals > 0
+                              ? t("{n} agent document proposals wait for your review", { n: pendingProposals })
+                              : t("{n} agent document proposals recorded", { n: proposals.length })}
+                          </span>
+                          <button
+                            type="button"
+                            className={pendingProposals > 0 ? "button primary small" : "button ghost small"}
+                            onClick={() => setTab("governance")}
+                          >
+                            {pendingProposals > 0 ? t("Review proposals") : t("View proposals")} →
+                          </button>
+                        </div>
+                      )}
+                      <DocumentsView
+                        workspaceId={selectedWorkspace.id}
+                        apiBase={apiBase}
+                        credential={sessionMode ? sessionToken : adminToken}
+                        sessionMode={sessionMode}
+                        documents={documents}
+                        total={docTotal}
+                        namespaceCounts={stats?.document_namespaces ?? {}}
+                        loadingMore={docLoadingMore}
+                        onLoadMore={() => void loadMoreDocuments()}
+                        filters={docFilters}
+                        onFiltersChange={(next) => void applyDocumentFilters(next)}
+                        selected={selectedDoc}
+                        request={api}
+                        onSelect={openDocument}
+                        onRefreshWorkspace={() => void refreshDocsAndStats(selectedWorkspace.id)}
+                        onRemoved={(docKey) => {
+                          if (selectedDocKey === docKey) {
+                            setSelectedDoc(null);
+                            setSelectedDocKey(null);
+                          }
+                          setDocuments((current) =>
+                            current.filter((item) => item.doc_key !== docKey),
                           );
-                          if (!exists) setDocTotal((total) => total + 1);
-                          return exists
-                            ? current.map((item) =>
-                                item.id === doc.id || item.doc_key === doc.doc_key ? doc : item,
-                              )
-                            : [{ ...doc }, ...current];
-                        });
-                      }}
-                      notify={setNotice}
-                    />
+                          setDocTotal((total) => Math.max(0, total - 1));
+                        }}
+                        onUpdated={(doc) => {
+                          setSelectedDoc(doc);
+                          setSelectedDocKey(doc.doc_key);
+                          setDocuments((current) => {
+                            const exists = current.some(
+                              (item) => item.id === doc.id || item.doc_key === doc.doc_key,
+                            );
+                            if (!exists) setDocTotal((total) => total + 1);
+                            return exists
+                              ? current.map((item) =>
+                                  item.id === doc.id || item.doc_key === doc.doc_key ? doc : item,
+                                )
+                              : [{ ...doc }, ...current];
+                          });
+                        }}
+                        notify={setNotice}
+                      />
+                    </>
                   )}
                   {tab === "agents" && (
                     <AgentsView
@@ -1988,6 +2054,7 @@ export default function ConsolePage() {
                       tokens={agents}
                       computerKeys={computerKeys}
                       directory={directory}
+                      sessionMode={sessionMode}
                       request={api}
                       onRefresh={async () => {
                         await loadSecondaryWorkspace(selectedWorkspace.id, true);
