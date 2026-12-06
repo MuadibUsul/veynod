@@ -1562,7 +1562,9 @@ export default function ConsolePage() {
           fontSize: 13,
         }}
       >
-        <BrandMark size={20} />
+        <span style={{ width: 22, height: 22, display: "inline-flex", flex: "none" }}>
+          <BrandMark size={22} />
+        </span>
         <Spinner />
         <span>{t("Connecting workspace…")}</span>
       </div>

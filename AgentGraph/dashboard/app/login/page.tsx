@@ -205,10 +205,11 @@ export default function LoginPage() {
       const widthSource =
         googleRef.current.closest(".auth-card")?.querySelector(".auth-form") ??
         googleRef.current;
-      const width = Math.max(
-        220,
-        Math.min(400, Math.floor(widthSource.getBoundingClientRect().width || 320)),
-      );
+      const measured =
+        googleRef.current.getBoundingClientRect().width ||
+        widthSource.getBoundingClientRect().width ||
+        320;
+      const width = Math.max(220, Math.min(400, Math.floor(measured) - 2));
       googleRef.current.replaceChildren();
       id.renderButton(googleRef.current, {
         theme: "outline",

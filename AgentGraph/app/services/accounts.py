@@ -413,19 +413,28 @@ async def google_login(
     if user is not None:
         if not user.is_active:
             raise Forbidden("this human account is disabled")
-        if user.google_sub is None:
-            raise ApiError(
-                409,
-                "account_link_required",
-                "this email already has a password account; sign in with the "
-                "password and link Google from account settings",
-            )
-        if not hmac.compare_digest(user.google_sub, google_sub):
+        if user.google_sub is not None and not hmac.compare_digest(user.google_sub, google_sub):
             raise ApiError(
                 401,
                 "google_identity_mismatch",
                 "this Google identity does not match the linked account",
             )
+        if user.google_sub is None:
+            duplicate = await session.scalar(
+                select(HumanUser.id).where(
+                    HumanUser.google_sub == google_sub,
+                    HumanUser.id != user.id,
+                )
+            )
+            if duplicate is not None:
+                raise ApiError(
+                    409,
+                    "google_identity_conflict",
+                    "this Google identity is already linked to another account",
+                )
+            user.google_sub = google_sub
+            user.email_verified = True
+            await session.flush()
         workspace = await session.get(Workspace, user.workspace_id)
         if workspace is None:
             raise NotFound("workspace")
@@ -639,14 +648,20 @@ async def github_login(
                     "this GitHub identity does not match the linked account",
                 )
             if user.github_id is None:
-                if not user.email_verified:
+                duplicate = await session.scalar(
+                    select(HumanUser.id).where(
+                        HumanUser.github_id == github_id,
+                        HumanUser.id != user.id,
+                    )
+                )
+                if duplicate is not None:
                     raise ApiError(
                         409,
-                        "account_link_required",
-                        "this email already has a password account; sign in with the "
-                        "password and link GitHub from account settings",
+                        "github_identity_conflict",
+                        "this GitHub identity is already linked to another account",
                     )
                 user.github_id = github_id
+                user.email_verified = True
                 await session.flush()
 
     if user is not None:

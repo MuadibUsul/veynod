@@ -26,12 +26,26 @@ export function BrandMark({ size = 32, tile = true }: { size?: number; tile?: bo
     </>
   );
   return tile ? (
-    <svg className="veynod-mark" width={size} height={size} viewBox="0 0 160 160" aria-hidden>
+    <svg
+      className="veynod-mark"
+      width={size}
+      height={size}
+      style={{ width: size, height: size, flex: "none" }}
+      viewBox="0 0 160 160"
+      aria-hidden
+    >
       <rect width="160" height="160" rx="36" fill="var(--mark-tile, #F4F3FF)" />
       <g transform="translate(26 31) scale(0.9)">{body}</g>
     </svg>
   ) : (
-    <svg className="veynod-mark" width={size} height={(size * 100) / 120} viewBox="0 0 120 100" aria-hidden>
+    <svg
+      className="veynod-mark"
+      width={size}
+      height={(size * 100) / 120}
+      style={{ width: size, height: (size * 100) / 120, flex: "none" }}
+      viewBox="0 0 120 100"
+      aria-hidden
+    >
       {body}
     </svg>
   );
