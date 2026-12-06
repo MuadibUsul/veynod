@@ -201,7 +201,9 @@ services:
       # console and the model never see it. Required for worktree leases.
       KERNEL_RUNTIME_TOKEN: ${KERNEL_RUNTIME_TOKEN:-}
       EVENT_DISPATCH_ENABLED: "true"
+      EVENT_DISPATCH_INTERVAL_SECONDS: "2.0"
       LEASE_REAPER_INTERVAL_SECONDS: "60"
+      BACKUP_INTERVAL_MINUTES: "360"
       INTERNAL_VIEWS_ENABLED: "false"
       PADDLE_ENV: ${PADDLE_ENV:-production}
       PADDLE_CLIENT_TOKEN: ${PADDLE_CLIENT_TOKEN:-live_e63b0d2d97ddb78eeb1c52fc0f4}

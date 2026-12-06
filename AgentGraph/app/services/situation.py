@@ -291,15 +291,16 @@ async def evaluate() -> dict[str, int]:
                      "subject_ref, details) VALUES (:ws, :rule, :severity, :kind, :ref, "
                      "CAST(:details AS jsonb)) ON CONFLICT (workspace_id, rule, subject_ref) "
                      "WHERE state <> 'resolved' DO UPDATE SET last_seen = NOW(), details = "
-                     "EXCLUDED.details RETURNING id, state, last_notified_at, "
+                     "EXCLUDED.details RETURNING id, state, last_notified_at, notify_count, "
                      "(xmax = 0) AS inserted"),
                 {"ws": item["workspace_id"], "rule": item["rule"],
                  "severity": item["severity"], "kind": item["subject_kind"],
                  "ref": item["subject_ref"], "details": _dumps(item["details"])},
             )).mappings().one()
             opened += int(row["inserted"])
+            backoff = NOTIFY_EVERY * (2 ** min(max(int(row["notify_count"] or 0) - 1, 0), 5))
             due = row["last_notified_at"] is None or (
-                datetime.now(timezone.utc) - row["last_notified_at"] >= NOTIFY_EVERY)
+                datetime.now(timezone.utc) - row["last_notified_at"] >= backoff)
             if item["severity"] == "high" and row["state"] == "open" and due:
                 await _raise(session, row["id"], item)
                 notified += 1

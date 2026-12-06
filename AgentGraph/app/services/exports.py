@@ -31,12 +31,14 @@ export taken at the same moment.
 from __future__ import annotations
 
 import asyncio
+import gc
 import gzip
 import hashlib
 import io
 import json
 import logging
 import secrets
+import time
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -803,7 +805,11 @@ async def _run_export(export_id: str) -> None:
                 t_docs: list[dict[str, Any]] = []
                 t_deleted: list[str] = []
                 t_changed = 0
-                for item in table_rows:
+                for row_idx, item in enumerate(table_rows):
+                    if row_idx and (row_idx % 400 == 0):
+                        # Release the GIL periodically so HTTP/MCP requests stay sub-10ms
+                        # while large timeline/event archives are hashed in the background.
+                        time.sleep(0.002)
                     key = _pk_of(item, pk_cols)
                     digest = _sha(_dumps(item).encode("utf-8"))
                     t_hashes[key] = digest
@@ -953,6 +959,7 @@ async def _run_export(export_id: str) -> None:
              "expires": _now() + timedelta(days=settings.export_retention_days)},
         )
         await session.commit()
+    gc.collect()
 
 
 async def wait_for(export_id: str, timeout: float = 120.0) -> None:

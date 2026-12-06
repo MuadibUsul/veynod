@@ -185,38 +185,27 @@ export function LoopView({
   const [showAllNeeds, setShowAllNeeds] = useState(false);
 
   const load = useCallback(async () => {
-    try {
-      const result = await request<{ items: Alert[] }>(
-        `/v1/admin/workspaces/${workspaceId}/alerts?state=open`,
-      );
-      setAlerts(result.items.filter((item) => item.severity === "high"));
-    } catch {
-      setAlerts([]);
-    }
-    try {
-      const placements = await request<{ needs_you: Unplaced[] }>(
-        "/v1/runner/placements?open_only=true",
-      );
-      setUnplaced(placements.needs_you);
-      const rounds = await request<{ items: Round[] }>(
-        "/v1/runner/placements?step=supervise&limit=5",
-      );
-      setRound(rounds.items.find((item) => item.status !== "unplaced") ?? null);
-    } catch {
-      setUnplaced([]);
-    }
-    try {
-      setOverview(await request<Overview>("/v1/loop/overview"));
-    } catch {
-      // keep what is shown; the next event reloads
-    }
-    if (sessionMode) {
-      try {
-        setMode((await request<{ mode: string }>("/v1/human/automation")).mode);
-      } catch {
-        setMode(null);
-      }
-    }
+    await Promise.allSettled([
+      request<{ items: Alert[] }>(`/v1/admin/workspaces/${workspaceId}/alerts?state=open`)
+        .then((result) => setAlerts(result.items.filter((item) => item.severity === "high")))
+        .catch(() => setAlerts([])),
+      request<{ needs_you: Unplaced[] }>("/v1/runner/placements?open_only=true")
+        .then((placements) => setUnplaced(placements.needs_you))
+        .catch(() => setUnplaced([])),
+      request<{ items: Round[] }>("/v1/runner/placements?step=supervise&limit=5")
+        .then((rounds) => setRound(rounds.items.find((item) => item.status !== "unplaced") ?? null))
+        .catch(() => {}),
+      request<Overview>("/v1/loop/overview")
+        .then((nextOverview) => setOverview(nextOverview))
+        .catch(() => {}),
+      ...(sessionMode
+        ? [
+            request<{ mode: string }>("/v1/human/automation")
+              .then((res) => setMode(res.mode))
+              .catch(() => setMode(null)),
+          ]
+        : []),
+    ]);
   }, [request, workspaceId, sessionMode]);
 
   useEffect(() => {

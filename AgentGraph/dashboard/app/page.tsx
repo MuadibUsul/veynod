@@ -288,6 +288,12 @@ export default function ConsolePage() {
       const requested = new URLSearchParams(window.location.search).get("tab");
       if (requested === "federation" || requested === "loop" || requested === "documents" || requested === "diagram") {
         setTab(requested);
+        if (requested === "loop") void import("./components/loop-view");
+        else if (requested === "documents") void import("./components/documents");
+        else if (requested === "federation") void import("./components/federation");
+        else void import("./components/diagram-view");
+      } else {
+        void import("./components/diagram-view");
       }
     } catch {
       // Ignore malformed URLs.
@@ -865,6 +871,37 @@ export default function ConsolePage() {
         true,
       ),
       loadOne(
+        "directory",
+        () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
+        (value) => setDirectory(value.items),
+      ),
+      ...(tab === "documents" || tab === "blackboard"
+        ? [
+            loadOne(
+              "documents",
+              () =>
+                call<DocumentPage>(
+                  `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+                ),
+              (value) => {
+                setDocuments(value.items);
+                setDocTotal(value.total ?? value.items.length);
+                setDocCursor(value.next_cursor ?? null);
+              },
+            ),
+          ]
+        : []),
+    ]);
+    window.clearTimeout(emergency);
+    setLoading(false);
+    if (!quiet) {
+      setError(failures[0] ?? null);
+    }
+
+    // Phase 2: fetch documents/proposals count in background without blocking first render;
+    // defer the 10 Settings-only endpoints until the user visits Settings / Agents / Situation.
+    if (tab !== "documents" && tab !== "blackboard") {
+      void loadOne(
         "documents",
         () =>
           call<DocumentPage>(
@@ -875,21 +912,8 @@ export default function ConsolePage() {
           setDocTotal(value.total ?? value.items.length);
           setDocCursor(value.next_cursor ?? null);
         },
-      ),
-      loadOne(
-        "directory",
-        () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
-        (value) => setDirectory(value.items),
-      ),
-    ]);
-    window.clearTimeout(emergency);
-    setLoading(false);
-    if (!quiet) {
-      setError(failures[0] ?? null);
+      );
     }
-
-    // Phase 2: fetch proposals count in background; defer the 10 Settings-only
-    // endpoints until the user actually visits Settings / Agents / Situation.
     void loadOne(
       "proposals",
       () =>

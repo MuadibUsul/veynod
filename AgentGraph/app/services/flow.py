@@ -21,7 +21,9 @@ answers the page in one call, so the console never stitches five lists:
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -29,8 +31,23 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal
+from app.config import get_settings
 from app.services import deploys, diagrams, presence, runners
 from app.services.kernel_delivery import kernel_owns_steps
+
+settings = get_settings()
+_OVERVIEW_TTL_SECONDS = 3.0
+_OVERVIEW_CACHE: dict[tuple[str, str, tuple[str, ...]], tuple[float, dict[str, Any]]] = {}
+_OVERVIEW_INFLIGHT: dict[tuple[str, str, tuple[str, ...]], asyncio.Future[dict[str, Any]]] = {}
+
+
+def invalidate_overview_cache(workspace_id: Any = None) -> None:
+    if workspace_id is None:
+        _OVERVIEW_CACHE.clear()
+        return
+    ws_str = str(workspace_id)
+    for key in [k for k in _OVERVIEW_CACHE if k[0] == ws_str]:
+        _OVERVIEW_CACHE.pop(key, None)
 
 # One state for every piece of work, in the order a piece moves through them.
 STATES = ("not_ready", "ready", "doing", "review", "you", "deploy", "done")
@@ -157,6 +174,36 @@ def _resolver(entries: list[dict[str, Any]]):
 
 
 async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any]:
+    if settings.environment != "test":
+        cache_key = (
+            str(principal.workspace.id),
+            principal.role.value,
+            tuple(sorted(principal.allowed_namespaces)),
+        )
+        hit = _OVERVIEW_CACHE.get(cache_key)
+        if hit and (time.monotonic() - hit[0]) < _OVERVIEW_TTL_SECONDS:
+            return hit[1]
+        inflight = _OVERVIEW_INFLIGHT.get(cache_key)
+        if inflight is not None and not inflight.done():
+            return await asyncio.shield(inflight)
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        _OVERVIEW_INFLIGHT[cache_key] = fut
+        try:
+            result = await _compute_overview(session, principal)
+            _OVERVIEW_CACHE[cache_key] = (time.monotonic(), result)
+            fut.set_result(result)
+            return result
+        except BaseException as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+            raise
+        finally:
+            _OVERVIEW_INFLIGHT.pop(cache_key, None)
+    return await _compute_overview(session, principal)
+
+
+async def _compute_overview(session: AsyncSession, principal: Principal) -> dict[str, Any]:
     ws = principal.workspace.id
     now = _now()
     entries = await _directory(session, ws)
@@ -167,8 +214,16 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
 
     rows = [dict(row) for row in (await session.execute(text(
         "SELECT task_key, title, status::text AS status, priority, namespace, parent_task_key, "
-        "root_task_key, claimed_by, lease_owner, assignee, reviewed_by, review_feedback, "
-        "handoff_brief, handed_off_by, correlation, updated_at, created_at FROM collab_tasks "
+        "root_task_key, claimed_by, lease_owner, assignee, reviewed_by, "
+        "CASE WHEN review_feedback IS NOT NULL AND review_feedback <> '' THEN '1' END "
+        "AS review_feedback, "
+        "CASE WHEN handoff_brief ? 'approval' "
+        "THEN jsonb_build_object('approval', handoff_brief->'approval') END AS handoff_brief, "
+        "handed_off_by, "
+        "CASE WHEN correlation ? 'kernel_delivery' THEN jsonb_build_object('kernel_delivery', "
+        "jsonb_build_object('mode', correlation->'kernel_delivery'->>'mode', "
+        "'status', correlation->'kernel_delivery'->>'status')) END AS correlation, "
+        "updated_at, created_at FROM collab_tasks "
         "WHERE workspace_id = :ws AND (status::text = ANY(CAST(:open AS text[])) "
         "OR (status = 'DONE' AND updated_at > NOW() - INTERVAL '7 days')) "
         "ORDER BY priority DESC, updated_at DESC LIMIT 1500"),
@@ -409,7 +464,8 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
         "payload->'details'->>'chunk_key' AS chunk_key, "
         "COALESCE(payload->>'awaiting_deploy', payload->'details'->>'awaiting_deploy') "
         "AS awaiting_deploy, payload->>'reason' AS reason FROM timeline_streams "
-        "WHERE workspace_id = :ws AND event_type = ANY(CAST(:types AS text[])) "
+        "WHERE workspace_id = :ws AND event_type <> 'ALERT_RAISED' "
+        "AND event_type = ANY(CAST(:types AS text[])) "
         "ORDER BY created_at DESC LIMIT 40"),
         {"ws": ws, "types": list(TIMELINE_TYPES)})).mappings()]
 

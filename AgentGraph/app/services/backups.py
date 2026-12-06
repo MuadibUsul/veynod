@@ -916,6 +916,8 @@ async def scheduler_tick() -> None:
 
 
 async def backup_scheduler_loop() -> None:
+    # Let startup traffic and health checks warm cleanly before running any backup I/O.
+    await asyncio.sleep(120)
     while True:
         try:
             await scheduler_tick()

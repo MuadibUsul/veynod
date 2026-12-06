@@ -562,6 +562,9 @@ async def logout(session: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUI
     if not result.rowcount:
         raise NotFound("human_session")
     await session.commit()
+    from app.auth import invalidate_principal_cache
+
+    invalidate_principal_cache()
 
 
 async def me(

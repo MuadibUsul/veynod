@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import hmac
 import logging
+import mimetypes
 import re
 import time
 from contextlib import asynccontextmanager, suppress
@@ -26,7 +28,6 @@ from fastapi.responses import (
     Response,
 )
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from starlette.datastructures import Headers, MutableHeaders
@@ -34,7 +35,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import capabilities
-from app.collaboration_page import render_collaboration_page
 from app.api.admin_routes import router as admin_router
 from app.api.agent_run_page import router as agent_run_page_router
 from app.api.agent_run_routes import router as agent_run_router
@@ -65,6 +65,7 @@ from app.api.stream_routes import router as stream_router
 from app.api.v1_routes import router as v1_router
 from app.api.wellknown_routes import router as wellknown_router
 from app.api.ws_nerve_routes import router as nerve_router
+from app.collaboration_page import render_collaboration_page
 from app.concurrency import ConcurrencyLimitMiddleware, DatabaseAdmissionMiddleware
 from app.config import get_settings
 from app.database import apply_schema, check_database, engine
@@ -419,7 +420,7 @@ class SecurityHeadersMiddleware:
                     hdrs.setdefault("Cache-Control", "public, max-age=86400")
                 elif path.startswith("/dashboard/") or path == "/dashboard":
                     hdrs.setdefault(
-                        "Cache-Control", "no-store, max-age=0, must-revalidate"
+                        "Cache-Control", "no-cache, max-age=0, must-revalidate"
                     )
                 elif (
                     path in {"/", "/zh", "/zh/", "/docs"}
@@ -491,11 +492,111 @@ app.include_router(code_page_router)
 app.include_router(agent_run_page_router)
 app.include_router(project_page_router)
 
+_COMPRESSIBLE_PREFIXES = (
+    "text/",
+    "application/javascript",
+    "application/json",
+    "application/xml",
+    "image/svg+xml",
+)
+
+
+class MemoryStaticFiles:
+    """In-memory pre-gzipped static file server for dashboard/docs exports (~4.2 MB)."""
+
+    def __init__(self, directory: Path, *, html: bool = True) -> None:
+        self.root = directory.resolve()
+        self.html = html
+        self._cache: dict[str, tuple[bytes, bytes | None, str, str]] = {}
+
+    def _load(self, target: Path) -> tuple[bytes, bytes | None, str, str]:
+        key = str(target)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        raw = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(target.name)
+        if not ctype:
+            ctype = "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype = f"{ctype}; charset=utf-8"
+        etag = f'"{hashlib.sha256(raw).hexdigest()[:24]}"'
+        gz: bytes | None = None
+        if len(raw) >= 512 and ctype.startswith(_COMPRESSIBLE_PREFIXES):
+            compressed = gzip.compress(raw, compresslevel=6)
+            if len(compressed) < len(raw):
+                gz = compressed
+        entry = (raw, gz, ctype, etag)
+        self._cache[key] = entry
+        return entry
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return
+        method = scope.get("method", "GET").upper()
+        if method not in ("GET", "HEAD"):
+            resp = PlainTextResponse("Method Not Allowed", status_code=405)
+            await resp(scope, receive, send)
+            return
+        root_path = scope.get("root_path", "")
+        full_path = scope.get("path", "")
+        rel = (
+            full_path[len(root_path):].lstrip("/")
+            if full_path.startswith(root_path)
+            else full_path.lstrip("/")
+        )
+        try:
+            candidate = (self.root / rel).resolve()
+            candidate.relative_to(self.root)
+        except Exception:
+            raise StarletteHTTPException(status_code=404) from None
+
+        status_code = 200
+        if candidate.is_dir():
+            if self.html:
+                index_file = candidate / "index.html"
+                if index_file.is_file():
+                    if not full_path.endswith("/"):
+                        qs = scope.get("query_string", b"").decode("latin-1")
+                        loc = full_path + "/" + (f"?{qs}" if qs else "")
+                        await RedirectResponse(url=loc, status_code=307)(scope, receive, send)
+                        return
+                    candidate = index_file
+                else:
+                    raise StarletteHTTPException(status_code=404)
+            else:
+                raise StarletteHTTPException(status_code=404)
+        elif not candidate.is_file():
+            not_found = self.root / "404.html"
+            if self.html and not_found.is_file():
+                candidate = not_found
+                status_code = 404
+            else:
+                raise StarletteHTTPException(status_code=404)
+
+        raw, gz, ctype, etag = self._load(candidate)
+        req_headers = Headers(scope=scope)
+        headers: dict[str, str] = {"ETag": etag, "Vary": "Accept-Encoding"}
+        if status_code == 200 and etag in req_headers.get("if-none-match", ""):
+            await Response(status_code=304, headers=headers)(scope, receive, send)
+            return
+        use_gz = gz is not None and "gzip" in req_headers.get("accept-encoding", "").lower()
+        payload = gz if use_gz else raw
+        assert payload is not None
+        if use_gz:
+            headers["Content-Encoding"] = "gzip"
+        headers["Content-Length"] = str(len(payload))
+        body = b"" if method == "HEAD" else payload
+        await Response(content=body, status_code=status_code, media_type=ctype, headers=headers)(
+            scope, receive, send
+        )
+
+
 dashboard_dir = Path(__file__).resolve().parent.parent / "dashboard" / "out"
 if dashboard_dir.is_dir():
     app.mount(
         "/dashboard",
-        StaticFiles(directory=str(dashboard_dir), html=True),
+        MemoryStaticFiles(dashboard_dir, html=True),
         name="dashboard",
     )
 # Public documentation site (no login). The Next.js export renders it at
@@ -506,7 +607,7 @@ if docs_site_dir.is_dir():
     async def docs_redirect() -> RedirectResponse:
         return RedirectResponse(url="/docs/", status_code=308)
 
-    app.mount("/docs", StaticFiles(directory=str(docs_site_dir), html=True), name="docs")
+    app.mount("/docs", MemoryStaticFiles(docs_site_dir, html=True), name="docs")
 else:
     app.include_router(public_docs_router)
 
@@ -968,29 +1069,39 @@ def _is_crawler(request: Request) -> bool:
 
 # The landing pages only change on deploy: render once, then answer revalidations
 # with 304. A short TTL still picks up a new release record without a restart.
-_page_cache: dict[str, tuple[float, str, str]] = {}
+_page_cache: dict[str, tuple[float, bytes, bytes, str]] = {}
 _PAGE_TTL_SECONDS = 300.0
 
 
-def _cached_page(lang: str) -> tuple[str, str] | None:
+def _cached_page(lang: str) -> tuple[bytes, bytes, str] | None:
     hit = _page_cache.get(lang)
     if hit and time.monotonic() - hit[0] < _PAGE_TTL_SECONDS:
-        return hit[1], hit[2]
+        return hit[1], hit[2], hit[3]
     return None
 
 
-def _store_page(lang: str, html: str) -> tuple[str, str]:
-    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:24] + '"'
-    _page_cache[lang] = (time.monotonic(), html, etag)
-    return html, etag
+def _store_page(lang: str, html: str) -> tuple[bytes, bytes, str]:
+    raw = html.encode("utf-8")
+    gz = gzip.compress(raw, compresslevel=6)
+    etag = '"' + hashlib.sha256(raw).hexdigest()[:24] + '"'
+    _page_cache[lang] = (time.monotonic(), raw, gz, etag)
+    return raw, gz, etag
 
 
-def _html_page(request: Request, page: tuple[str, str], headers: dict[str, str]) -> Response:
-    html, etag = page
+def _html_page(
+    request: Request, page: tuple[bytes, bytes, str], headers: dict[str, str]
+) -> Response:
+    raw, gz, etag = page
     headers = {**headers, "ETag": etag, "Cache-Control": "public, max-age=0, must-revalidate"}
     if etag in request.headers.get("if-none-match", ""):
         return Response(status_code=304, headers=headers)
-    return HTMLResponse(html, headers=headers)
+    use_gz = "gzip" in request.headers.get("accept-encoding", "").lower() and len(gz) < len(raw)
+    payload = gz if use_gz else raw
+    if use_gz:
+        headers["Content-Encoding"] = "gzip"
+    headers["Content-Length"] = str(len(payload))
+    body = b"" if request.method.upper() == "HEAD" else payload
+    return Response(content=body, media_type="text/html; charset=utf-8", headers=headers)
 
 
 async def _root_descriptor() -> dict[str, Any]:
@@ -1237,10 +1348,11 @@ def _register_legal_routes() -> None:
         async def _page_zh(request: Request, s: str = slug) -> Response:
             return _serve_legal(request, "zh", s)
 
-        app.add_api_route(f"/{slug}", _redirect_en, methods=["GET", "HEAD"], include_in_schema=False)
-        app.add_api_route(f"/{slug}/", _page_en, methods=["GET", "HEAD"], include_in_schema=False)
-        app.add_api_route(f"/zh/{slug}", _redirect_zh, methods=["GET", "HEAD"], include_in_schema=False)
-        app.add_api_route(f"/zh/{slug}/", _page_zh, methods=["GET", "HEAD"], include_in_schema=False)
+        methods = ["GET", "HEAD"]
+        app.add_api_route(f"/{slug}", _redirect_en, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/{slug}/", _page_en, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}", _redirect_zh, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}/", _page_zh, methods=methods, include_in_schema=False)
 
 
 _register_legal_routes()

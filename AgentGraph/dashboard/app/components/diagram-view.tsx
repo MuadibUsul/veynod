@@ -297,20 +297,24 @@ export function DiagramView({
 
   // Who works on each chunk, where and since when, from the Loop's one read.
   const loadLive = useCallback(async () => {
-    try {
-      setOverview(await request<Overview>("/v1/loop/overview"));
-    } catch {
-      // the plan still shows; the live layer fills in on the next event
-    }
-    try {
-      const placements = await request<{ needs_you: { task_key: string | null; reason: string }[] }>(
+    await Promise.allSettled([
+      request<Overview>("/v1/loop/overview")
+        .then((nextOverview) => setOverview(nextOverview))
+        .catch(() => {}),
+      request<{ needs_you: { task_key: string | null; reason: string }[] }>(
         "/v1/runner/placements?open_only=true",
-      );
-      setUnplaced(new Map(placements.needs_you.filter((item) => item.task_key)
-        .map((item) => [item.task_key as string, item.reason])));
-    } catch {
-      setUnplaced(new Map());
-    }
+      )
+        .then((placements) =>
+          setUnplaced(
+            new Map(
+              placements.needs_you
+                .filter((item) => item.task_key)
+                .map((item) => [item.task_key as string, item.reason]),
+            ),
+          ),
+        )
+        .catch(() => setUnplaced(new Map())),
+    ]);
   }, [request]);
 
   useEffect(() => {

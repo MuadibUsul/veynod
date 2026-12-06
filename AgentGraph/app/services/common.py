@@ -512,6 +512,10 @@ async def append_event(
     )
     session.add(event)
     await session.flush()
+    if event_type != "ALERT_RAISED":
+        from app.services.flow import invalidate_overview_cache
+
+        invalidate_overview_cache(workspace_id)
     return event
 
 

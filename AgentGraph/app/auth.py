@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import secrets
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -370,12 +372,46 @@ async def _agent_principal(
     )
 
 
+_PRINCIPAL_CACHE_TTL_S = 5.0
+_PRINCIPAL_CACHE: dict[tuple[str, str], tuple[float, Principal]] = {}
+
+
+def invalidate_principal_cache() -> None:
+    _PRINCIPAL_CACHE.clear()
+
+
+def _detach_principal(principal: Principal) -> Principal:
+    ws_cols = {
+        col.name: getattr(principal.workspace, col.name)
+        for col in Workspace.__table__.columns
+    }
+    cloned = copy.copy(principal)
+    cloned.workspace = Workspace(**ws_cols)
+    if principal.tenant is not None:
+        ten_cols = {
+            col.name: getattr(principal.tenant, col.name)
+            for col in Tenant.__table__.columns
+        }
+        cloned.tenant = Tenant(**ten_cols)
+    return cloned
+
+
 async def resolve_principal(
     session: AsyncSession,
     raw_key: str,
     *,
     agent_hint: str | None = None,
 ) -> Principal | None:
+    cache_key: tuple[str, str] | None = None
+    if settings.environment != "test":
+        cache_key = (hash_api_key(raw_key), (agent_hint or "").strip()[:128])
+        hit = _PRINCIPAL_CACHE.get(cache_key)
+        if hit and (time.monotonic() - hit[0]) < _PRINCIPAL_CACHE_TTL_S:
+            cached = hit[1]
+            if cached.expires_at is None or cached.expires_at > datetime.now(timezone.utc):
+                return _detach_principal(cached)
+            _PRINCIPAL_CACHE.pop(cache_key, None)
+
     principal = await _resolve_principal(session, raw_key, agent_hint=agent_hint)
     if principal is None:
         return None
@@ -384,6 +420,10 @@ async def resolve_principal(
         # A purged tenant's credentials behave like unknown keys.
         return None
     principal.tenant = tenant
+    if cache_key is not None:
+        if len(_PRINCIPAL_CACHE) > 2048:
+            _PRINCIPAL_CACHE.clear()
+        _PRINCIPAL_CACHE[cache_key] = (time.monotonic(), _detach_principal(principal))
     return principal
 
 
