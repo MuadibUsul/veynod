@@ -874,7 +874,7 @@ async def favicon_ico() -> FileResponse:
     return FileResponse(
         FAVICON_ICO_PATH,
         media_type="image/x-icon",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
     )
 
 
@@ -883,7 +883,7 @@ async def favicon() -> FileResponse:
     return FileResponse(
         FAVICON_PATH,
         media_type="image/svg+xml",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
     )
 
 
@@ -892,7 +892,7 @@ async def favicon_png() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
     )
 
 
@@ -901,7 +901,7 @@ async def apple_touch_icon() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=300, must-revalidate"},
     )
 
 
@@ -946,7 +946,8 @@ _NOT_FOUND_HTML = (
     '<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8">'
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
     '<meta name="robots" content="noindex"><title>{title} · Veynod</title>'
-    '<link rel="icon" href="/favicon.ico" sizes="48x48">'
+    '<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">'
+    '<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">'
     "<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;"
     "background:radial-gradient(60% 40% at 50% 0%,rgba(120,86,255,.12),transparent 70%),#fafafa;"
     'color:#1f2023;font:16px/1.6 Inter,system-ui,-apple-system,'

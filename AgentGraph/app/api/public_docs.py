@@ -190,9 +190,9 @@ def _render(slug: str, lang: str) -> str:
 <link rel="alternate" hreflang="zh" href="{_e(base_url + _path(slug, 'zh'))}">
 <link rel="alternate" hreflang="zh-Hans" href="{_e(base_url + _path(slug, 'zh'))}">
 <link rel="alternate" hreflang="x-default" href="{_e(base_url + _path(slug, 'en'))}">
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">
+<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261206">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Veynod">
 <meta property="og:title" content="{_e(headline)}">

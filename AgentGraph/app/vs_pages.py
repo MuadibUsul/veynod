@@ -621,7 +621,9 @@ def _page_shell(
 <meta name="twitter:title" content="{html.escape(title)}">
 <meta name="twitter:description" content="{html.escape(description)}">
 <meta name="twitter:image" content="{SITE}/og.png">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">
+<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261206">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -2,7 +2,7 @@
   <title>Veynod</title>
   <rect width="160" height="160" rx="36" fill="#FFFFFF"/>
   <g transform="translate(26 31) scale(0.9)">
-    <path d="M8 10H40L60 56L80 10H112L71 92Q67 98 60 98Q53 98 49 92Z" fill="#0B0F14"/>
-    <path d="M8 10H40L53 40L22 38Z" fill="#00C2FF"/>
+    <path d="M8 10H40L60 56L80 10H112L71 92Q67 98 60 98Q53 98 49 92Z" fill="#1F2023"/>
+    <path d="M8 10H40L53 40L22 38Z" fill="#7856FF"/>
   </g>
 </svg>

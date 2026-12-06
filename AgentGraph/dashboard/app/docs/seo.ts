@@ -57,10 +57,11 @@ export function docsMetadata({ slug, lang }: { slug: string; lang: DocsLang }): 
     },
     icons: {
       icon: [
-        { url: "/favicon.ico", sizes: "48x48" },
-        { url: "/favicon.svg", type: "image/svg+xml" },
+        { url: "/favicon.svg?v=20261206", type: "image/svg+xml", sizes: "any" },
+        { url: "/favicon.ico?v=20261206", sizes: "48x48" },
       ],
-      apple: "/apple-touch-icon.png",
+      shortcut: "/favicon.ico?v=20261206",
+      apple: "/apple-touch-icon.png?v=20261206",
     },
     openGraph,
     twitter: {

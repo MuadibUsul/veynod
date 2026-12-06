@@ -17,6 +17,14 @@ export const metadata: Metadata = {
   title: "Veynod Console",
   description:
     "Set the project diagram and watch the agent loop build it: a human-in-the-loop blackboard for multi-agent teams.",
+  icons: {
+    icon: [
+      { url: "/favicon.svg?v=20261206", type: "image/svg+xml", sizes: "any" },
+      { url: "/favicon.ico?v=20261206", sizes: "48x48" },
+    ],
+    shortcut: "/favicon.ico?v=20261206",
+    apple: "/apple-touch-icon.png?v=20261206",
+  },
   // The console is a customer surface. Public docs override this.
   robots: { index: false, follow: false },
 };
