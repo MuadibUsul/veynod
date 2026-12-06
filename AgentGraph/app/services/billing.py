@@ -493,12 +493,16 @@ async def get_human_billing_status(
                 "SELECT s.* FROM paddle_subscriptions s "
                 "LEFT JOIN paddle_customers c ON c.customer_id = s.customer_id "
                 "WHERE s.workspace_id = :ws "
-                "OR (:uid IS NOT NULL AND s.user_id = :uid) "
+                "OR s.user_id = CAST(:uid AS UUID) "
                 "OR LOWER(c.email) = :email "
                 "ORDER BY (s.subscription_status IN ('active', 'trialing', 'past_due')) DESC, "
                 "s.paddle_created_at DESC NULLS LAST, s.updated_at DESC LIMIT 1"
             ),
-            {"ws": ws.id, "uid": principal.user_id, "email": email},
+            {
+                "ws": ws.id,
+                "uid": str(principal.user_id) if principal.user_id else None,
+                "email": email,
+            },
         )
     ).mappings().one_or_none()
 
@@ -581,11 +585,15 @@ async def create_customer_portal_session(
                 "SELECT s.customer_id, s.subscription_id FROM paddle_subscriptions s "
                 "LEFT JOIN paddle_customers c ON c.customer_id = s.customer_id "
                 "WHERE s.workspace_id = :ws "
-                "OR (:uid IS NOT NULL AND s.user_id = :uid) "
+                "OR s.user_id = CAST(:uid AS UUID) "
                 "OR LOWER(c.email) = :email "
                 "ORDER BY s.paddle_created_at DESC NULLS LAST LIMIT 25"
             ),
-            {"ws": principal.workspace.id, "uid": principal.user_id, "email": email},
+            {
+                "ws": principal.workspace.id,
+                "uid": str(principal.user_id) if principal.user_id else None,
+                "email": email,
+            },
         )
     ).mappings().all()
 
