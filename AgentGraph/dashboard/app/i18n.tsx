@@ -2521,6 +2521,10 @@ const ZH: Record<string, string> = {
   "Search tasks…": "搜索任务标题或编号…",
   "No matching tasks": "没有匹配的任务",
   "View →": "查看 →",
+  "Continue with GitHub": "通过 GitHub 继续操作",
+  "GitHub sign-in failed.": "GitHub 登录失败。",
+  "GitHub state check failed; please try signing in again.": "GitHub 登录安全校验已过期，请重新点击登录。",
+  "GitHub OAuth is awaiting server configuration (GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET).": "GitHub 登录待配置服务端密钥（GITHUB_CLIENT_ID 与 GITHUB_CLIENT_SECRET）。",
 };
 
 const EN: Record<string, string> = {};

@@ -1636,4 +1636,64 @@ pre code {
   flex-wrap: wrap;
 }
 
+/* --------------------------------------------------------------------------
+ * Login OAuth Provider Stack (Google + GitHub Twin Alignment)
+ * -------------------------------------------------------------------------- */
+.oauth-stack {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  justify-items: center;
+}
+
+.oauth-stack .google-button {
+  min-height: 40px;
+}
+
+.github-auth-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+  height: 40px;
+  margin: 0 auto;
+  padding: 0 38px;
+  border: 1px solid #dadce0;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #3c4043;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.github-auth-button:hover:not(:disabled) {
+  background: #f8f9fa;
+  border-color: #d2e3fc;
+}
+
+.github-auth-button:active:not(:disabled) {
+  background: #f1f3f4;
+}
+
+.github-auth-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.github-auth-icon {
+  position: absolute;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #24292f;
+}
+
+
 

@@ -2604,6 +2604,18 @@ class GoogleLinkRequest(StrictModel):
     credential: str = Field(min_length=20, max_length=16_384)
 
 
+class GitHubLoginRequest(StrictModel):
+    code: str = Field(min_length=4, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=512)
+    display_name: str | None = Field(default=None, max_length=128)
+    workspace_name: str | None = Field(default=None, max_length=128)
+
+
+class GitHubLinkRequest(StrictModel):
+    code: str = Field(min_length=4, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=512)
+
+
 class PasswordChangeRequest(StrictModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=8, max_length=256)
@@ -2615,6 +2627,8 @@ class AuthConfigResponse(BaseModel):
     signup_enabled: bool
     google_enabled: bool
     google_client_id: str | None = None
+    github_enabled: bool = False
+    github_client_id: str | None = None
 
 
 class HumanSessionOut(BaseModel):

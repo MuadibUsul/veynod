@@ -301,6 +301,8 @@ class Settings(BaseSettings):
     human_signup_enabled: bool = True
     signup_default_tier: str = "free"
     google_client_id: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
 
     # ------------------------------------------------------ growth (v3.34)
     # `npx veynod init` device flow: how long a user code waits for approval.

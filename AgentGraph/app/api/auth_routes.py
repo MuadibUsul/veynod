@@ -15,6 +15,8 @@ from app.schemas import (
     CliSessionApproveRequest,
     CliSessionCreateRequest,
     CliSessionPollRequest,
+    GitHubLinkRequest,
+    GitHubLoginRequest,
     GoogleLinkRequest,
     GoogleLoginRequest,
     HumanLoginRequest,
@@ -45,10 +47,13 @@ def _client_ip(request: Request) -> str | None:
     summary="Public sign-in and signup capability",
 )
 async def auth_config() -> AuthConfigResponse:
+    github_ready = bool(settings.github_client_id and settings.github_client_secret)
     return AuthConfigResponse(
         signup_enabled=settings.human_signup_enabled,
         google_enabled=bool(settings.google_client_id),
         google_client_id=settings.google_client_id,
+        github_enabled=github_ready,
+        github_client_id=settings.github_client_id if github_ready else None,
     )
 
 
@@ -120,6 +125,39 @@ async def google_link(
 ) -> HumanUserOut:
     return await services.human_link_google(
         session, principal.user_id, body.credential
+    )
+
+
+@router.post(
+    "/github",
+    response_model=HumanSessionOut,
+    summary="Sign in or create an owner account with a GitHub OAuth authorization code",
+)
+async def github_login(
+    body: GitHubLoginRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+) -> HumanSessionOut:
+    return await services.human_github_login(
+        session,
+        body,
+        ip_address=_client_ip(request),
+        user_agent=request.headers.get("user-agent"),
+    )
+
+
+@router.post(
+    "/github/link",
+    response_model=HumanUserOut,
+    summary="Link a GitHub identity to the signed-in password account",
+)
+async def github_link(
+    body: GitHubLinkRequest,
+    principal: Principal = Depends(get_human_account),
+    session: AsyncSession = Depends(get_db),
+) -> HumanUserOut:
+    return await services.human_link_github(
+        session, principal.user_id, body.code, body.redirect_uri
     )
 
 

@@ -554,6 +554,8 @@ export interface AuthConfig {
   signup_enabled: boolean;
   google_enabled: boolean;
   google_client_id: string | null;
+  github_enabled?: boolean;
+  github_client_id?: string | null;
 }
 
 export interface AuthSession {

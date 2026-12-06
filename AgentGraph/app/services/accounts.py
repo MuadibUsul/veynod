@@ -24,6 +24,7 @@ from app.config import get_settings
 from app.errors import ApiError, Forbidden, NotFound
 from app.models import HumanSession, HumanUser, Workspace
 from app.schemas import (
+    GitHubLoginRequest,
     GoogleLoginRequest,
     HumanLoginRequest,
     HumanMeResponse,
@@ -259,6 +260,7 @@ async def _provision_account(
     workspace_name: str | None,
     password_hash: str,
     google_sub: str | None = None,
+    github_id: str | None = None,
     email_verified: bool = False,
 ) -> tuple[HumanUser, Workspace]:
     existing = await session.scalar(
@@ -279,6 +281,7 @@ async def _provision_account(
         email=email,
         display_name=display_name[:128],
         google_sub=google_sub,
+        github_id=github_id,
         email_verified=email_verified,
         role="OWNER",
         password_hash=password_hash,
@@ -503,6 +506,213 @@ async def link_google(
             409, "google_identity_conflict", "this Google identity is already linked"
         )
     user.google_sub = google_sub
+    user.email_verified = True
+    await session.commit()
+    return user_out(user)
+
+
+async def _verify_github_code(code: str, redirect_uri: str | None = None) -> dict:
+    if not settings.github_client_id or not settings.github_client_secret:
+        raise ApiError(
+            503,
+            "github_login_not_configured",
+            "GitHub login is not configured on this deployment",
+        )
+    token_payload: dict[str, str] = {
+        "client_id": settings.github_client_id,
+        "client_secret": settings.github_client_secret,
+        "code": code,
+    }
+    if redirect_uri:
+        token_payload["redirect_uri"] = redirect_uri
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            token_resp = await client.post(
+                "https://github.com/login/oauth/access_token",
+                data=token_payload,
+                headers={"Accept": "application/json"},
+            )
+            if token_resp.status_code != 200:
+                raise ApiError(401, "github_token_invalid", "GitHub authorization code exchange failed")
+            token_data = token_resp.json()
+            access_token = token_data.get("access_token")
+            if not access_token or not isinstance(access_token, str):
+                raise ApiError(
+                    401,
+                    "github_token_invalid",
+                    str(token_data.get("error_description") or "GitHub authorization code is invalid or expired"),
+                )
+            gh_headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+            user_resp = await client.get("https://api.github.com/user", headers=gh_headers)
+            emails_resp = await client.get("https://api.github.com/user/emails", headers=gh_headers)
+    except ApiError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - external identity boundary
+        raise ApiError(
+            503, "github_unavailable", "GitHub login is temporarily unavailable"
+        ) from exc
+
+    if user_resp.status_code != 200:
+        raise ApiError(401, "github_token_invalid", "Could not fetch GitHub user profile")
+    profile = user_resp.json()
+    raw_id = profile.get("id")
+    if not raw_id:
+        raise ApiError(401, "github_token_invalid", "GitHub profile is missing account ID")
+
+    chosen_email: str | None = None
+    if emails_resp.status_code == 200:
+        items = emails_resp.json()
+        if isinstance(items, list):
+            verified_items = [
+                e for e in items
+                if isinstance(e, dict) and e.get("verified") is True and isinstance(e.get("email"), str)
+            ]
+            primary_verified = next(
+                (e["email"] for e in verified_items if e.get("primary") is True),
+                None,
+            )
+            real_verified = next(
+                (e["email"] for e in verified_items if not e["email"].endswith("@users.noreply.github.com")),
+                None,
+            )
+            chosen_email = primary_verified or real_verified or (verified_items[0]["email"] if verified_items else None)
+
+    if not chosen_email:
+        raise ApiError(
+            401,
+            "github_email_unverified",
+            "GitHub account does not have a verified email address",
+        )
+    return {
+        "id": str(raw_id),
+        "email": chosen_email.strip().lower(),
+        "name": profile.get("name") or profile.get("login") or chosen_email.split("@", 1)[0],
+        "login": profile.get("login"),
+    }
+
+
+async def github_login(
+    session: AsyncSession,
+    request: GitHubLoginRequest,
+    *,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> HumanSessionOut:
+    client = ip_address or "unknown"
+    await _rate_limit_login(
+        session,
+        f"github-ip:{client}",
+        None,
+        settings.auth_ip_max_attempts_per_minute,
+    )
+    data = await _verify_github_code(request.code, request.redirect_uri)
+    github_id = str(data["id"])
+    email = str(data["email"]).strip().lower()
+    await _rate_limit_login(
+        session,
+        f"github:{client}:{email}",
+        None,
+        settings.human_login_max_attempts_per_minute,
+    )
+
+    # 1. Exact linked GitHub identity match first (resilient if user changed GitHub email later)
+    user = (
+        await session.execute(select(HumanUser).where(HumanUser.github_id == github_id))
+    ).scalar_one_or_none()
+
+    # 2. Otherwise check by verified email
+    if user is None:
+        user = (
+            await session.execute(select(HumanUser).where(HumanUser.email == email))
+        ).scalar_one_or_none()
+        if user is not None:
+            if not user.is_active:
+                raise Forbidden("this human account is disabled")
+            if user.github_id is not None and not hmac.compare_digest(user.github_id, github_id):
+                raise ApiError(
+                    401,
+                    "github_identity_mismatch",
+                    "this GitHub identity does not match the linked account",
+                )
+            if user.github_id is None:
+                if not user.email_verified:
+                    raise ApiError(
+                        409,
+                        "account_link_required",
+                        "this email already has a password account; sign in with the "
+                        "password and link GitHub from account settings",
+                    )
+                user.github_id = github_id
+                await session.flush()
+
+    if user is not None:
+        if not user.is_active:
+            raise Forbidden("this human account is disabled")
+        workspace = await session.get(Workspace, user.workspace_id)
+        if workspace is None:
+            raise NotFound("workspace")
+        return await _issue_session(
+            session, user, workspace, ip_address=ip_address, user_agent=user_agent
+        )
+
+    if not settings.human_signup_enabled:
+        raise ApiError(403, "signup_disabled", "self-service signup is disabled")
+    display_name = (
+        request.display_name or data.get("name") or email.split("@", 1)[0]
+    ).strip()[:128]
+    user, workspace = await _provision_account(
+        session,
+        email=email,
+        display_name=display_name,
+        workspace_name=request.workspace_name,
+        password_hash=await _hash_password_async(secrets.token_urlsafe(32)),
+        github_id=github_id,
+        email_verified=True,
+    )
+    return await _issue_session(
+        session, user, workspace, ip_address=ip_address, user_agent=user_agent
+    )
+
+
+async def link_github(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    code: str,
+    redirect_uri: str | None = None,
+) -> HumanUserOut:
+    data = await _verify_github_code(code, redirect_uri)
+    user = await session.get(HumanUser, user_id)
+    if user is None or not user.is_active:
+        raise NotFound("human_user")
+    email = str(data["email"]).strip().lower()
+    if email != user.email:
+        raise ApiError(
+            409,
+            "github_email_mismatch",
+            "the GitHub email does not match this account",
+        )
+    github_id = str(data["id"])
+    if user.github_id is not None and not hmac.compare_digest(
+        user.github_id, github_id
+    ):
+        raise ApiError(
+            409, "github_identity_conflict", "another GitHub identity is linked"
+        )
+    duplicate = await session.scalar(
+        select(HumanUser.id).where(
+            HumanUser.github_id == github_id,
+            HumanUser.id != user.id,
+        )
+    )
+    if duplicate is not None:
+        raise ApiError(
+            409, "github_identity_conflict", "this GitHub identity is already linked"
+        )
+    user.github_id = github_id
     user.email_verified = True
     await session.commit()
     return user_out(user)
