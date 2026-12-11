@@ -85,9 +85,6 @@ const bumped = join(work, "next");
 cpSync(cliDir, bumped, { recursive: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path) });
 const manifest = JSON.parse(readFileSync(join(bumped, "package.json"), "utf8"));
 writeFileSync(join(bumped, "package.json"), `${JSON.stringify({ ...manifest, version: next }, null, 2)}\n`);
-const source = readFileSync(join(bumped, "bin", "veynod.mjs"), "utf8");
-assert.ok(source.includes(`const VERSION = "${version}";`), "veynod.mjs names its version");
-writeFileSync(join(bumped, "bin", "veynod.mjs"), source.replace(`const VERSION = "${version}";`, `const VERSION = "${next}";`));
 const nextTarball = join(work, pack(bumped));
 const result = await update.checkForUpdate({ version, root: cliRoot, launched: launcher,
   fetchImpl: async () => ({ ok: true, json: async () => ({ version: next }) }),
