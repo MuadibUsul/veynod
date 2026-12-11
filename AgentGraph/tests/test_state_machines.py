@@ -240,7 +240,7 @@ async def test_rls_app_role_can_transition_guarded_runner_hosts(client) -> None:
             task_key) == "IN_PROGRESS"
         with pytest.raises(asyncpg.RaiseError) as refused:
             await conn.execute(
-                "UPDATE collab_tasks SET status = 'APPROVED' WHERE task_key = $1", task_key)
+                "UPDATE collab_tasks SET status = 'TODO' WHERE task_key = $1", task_key)
         assert "ERR_ILLEGAL_TRANSITION" in str(refused.value)
         await tx.rollback()
     finally:

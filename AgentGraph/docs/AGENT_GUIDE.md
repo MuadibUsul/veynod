@@ -321,10 +321,12 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `computer_offline` | 409 | `retry_backoff` |
 | `kernel_not_committed` | 409 | `retry_backoff` |
 | `internal_error` | 500 | `retry_backoff` |
+| `billing_portal_failed` | 502 | `retry_backoff` |
 | `embedding_failed` | 502 | `retry_backoff` |
 | `kernel_cancel_failed` | 502 | `retry_backoff` |
 | `cli_code_unavailable` | 503 | `retry_backoff` |
 | `database_unavailable` | 503 | `retry_backoff` |
+| `github_unavailable` | 503 | `retry_backoff` |
 | `google_unavailable` | 503 | `retry_backoff` |
 | `tenant_context_unavailable` | 503 | `retry_backoff` |
 | `federation_conflict` | 409 | `refresh_and_retry` |
@@ -366,6 +368,8 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `claim_required` | 409 | `fix_request` |
 | `dependency_cycle` | 409 | `fix_request` |
 | `diagram_exists` | 409 | `fix_request` |
+| `github_email_mismatch` | 409 | `fix_request` |
+| `github_identity_conflict` | 409 | `fix_request` |
 | `google_email_mismatch` | 409 | `fix_request` |
 | `google_identity_conflict` | 409 | `fix_request` |
 | `host_does_not_fit` | 409 | `fix_request` |
@@ -379,6 +383,7 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `log_document_append_only` | 409 | `fix_request` |
 | `merge_without_deliverable` | 409 | `fix_request` |
 | `no_active_generation` | 409 | `fix_request` |
+| `no_billing_customer` | 409 | `fix_request` |
 | `not_a_deploy` | 409 | `fix_request` |
 | `not_a_log_document` | 409 | `fix_request` |
 | `parts_incomplete` | 409 | `fix_request` |
@@ -421,6 +426,8 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `invalid_filter` | 422 | `fix_request` |
 | `invalid_filter_operator` | 422 | `fix_request` |
 | `invalid_filter_value` | 422 | `fix_request` |
+| `invalid_folder_move` | 422 | `fix_request` |
+| `invalid_fs_path` | 422 | `fix_request` |
 | `invalid_handoff_brief` | 422 | `fix_request` |
 | `invalid_json_patch` | 422 | `fix_request` |
 | `invalid_last_event_id` | 422 | `fix_request` |
@@ -462,6 +469,10 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `unsupported_part_encoding` | 422 | `fix_request` |
 | `url_not_allowed` | 422 | `fix_request` |
 | `validation_error` | 422 | `fix_request` |
+| `github_login_not_configured` | 503 | `fix_request` |
+| `portal_not_configured` | 503 | `fix_request` |
+| `github_email_unverified` | 401 | `reauth` |
+| `github_token_invalid` | 401 | `reauth` |
 | `google_audience_mismatch` | 401 | `reauth` |
 | `google_identity_mismatch` | 401 | `reauth` |
 | `google_token_invalid` | 401 | `reauth` |
@@ -472,6 +483,7 @@ Every write is stamped with the token, the chain from the workspace root token a
 | `token_invalid` | 401 | `reauth` |
 | `token_revoked` | 401 | `reauth` |
 | `unauthorized` | 401 | `reauth` |
+| `github_identity_mismatch` | 403 | `reauth` |
 | `renewal_requires_parent` | 403 | `reauth` |
 | `NAMESPACE_FORBIDDEN` | 403 | `abandon` |
 | `acceptance_locked` | 403 | `abandon` |
