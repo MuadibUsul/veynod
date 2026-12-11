@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app import batch_memo
 from app.addresses import doc_key_violation, is_canonical, is_legacy_alias
@@ -874,7 +875,10 @@ async def list_documents(
                         "trust filter; pass include_unverified=true and include_tainted=true "
                         "(or order=doc_key_asc for the full census)",
                         hidden=everything - total)
-    query = select(SharedDocument).where(*conditions)
+    query = select(SharedDocument).options(
+        defer(SharedDocument.content),
+        defer(SharedDocument.embedding),
+    ).where(*conditions)
     page_size = limit
     if cursor:
         cursor_time, cursor_id = _decode_cursor(cursor)
@@ -933,7 +937,10 @@ async def _census_page(
         columns = (SharedDocument.doc_key, SharedDocument.id)
     else:
         columns = (SharedDocument.updated_at, SharedDocument.doc_key, SharedDocument.id)
-    query = select(SharedDocument).where(*conditions)
+    query = select(SharedDocument).options(
+        defer(SharedDocument.content),
+        defer(SharedDocument.embedding),
+    ).where(*conditions)
     if cursor:
         payload = _open_list_cursor(cursor, filter_hash, now)
         as_of = datetime.fromisoformat(payload["t"])

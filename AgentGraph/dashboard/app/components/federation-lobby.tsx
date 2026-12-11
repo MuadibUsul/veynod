@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useI18n } from "../i18n";
+import { type ArenaBootstrapPayload, getArenaBootCache, setArenaBootCache } from "../arena/arena-hall";
 import type { ApiRequest } from "../types";
 
 /*
@@ -104,11 +105,25 @@ export function FederationLobby({
   onAskConnect: (fid: string) => void;
 }) {
   const { t } = useI18n();
-  const [arenaSnap, setArenaSnap] = useState<ArenaLobbySnap | null>(null);
+  const cachedBoot = getArenaBootCache();
+  const [arenaSnap, setArenaSnap] = useState<ArenaLobbySnap | null>(
+    () => (cachedBoot?.lobby as unknown as ArenaLobbySnap) ?? null,
+  );
   const [arenaAvailable, setArenaAvailable] = useState(true);
-  const [liveMatches, setLiveMatches] = useState(0);
-  const [demoTokens, setDemoTokens] = useState<number | null>(null);
-  const [leaders, setLeaders] = useState<LeaderRow[]>([]);
+  const [liveMatches, setLiveMatches] = useState(() =>
+    (cachedBoot?.matches ?? []).filter((m) =>
+      ["MATCHED", "OWNER_AUTHORIZED", "DEMO_RESERVED", "COMMITTED", "PLAYING"].includes(m.state),
+    ).length,
+  );
+  const [demoTokens, setDemoTokens] = useState<number | null>(() => {
+    if (!cachedBoot?.specs?.length) return null;
+    return cachedBoot.specs
+      .filter((s) => s.escrowable && s.state === "ACTIVE")
+      .reduce((acc, s) => acc + (s.unreserved_tokens ?? 0), 0);
+  });
+  const [leaders, setLeaders] = useState<LeaderRow[]>(
+    () => (cachedBoot?.leaderboard?.items?.slice(0, 5) as LeaderRow[]) ?? [],
+  );
   const [teams, setTeams] = useState<DirectoryItem[]>([]);
   const [skills, setSkills] = useState<SkillSummary>({ total: 0, items: [] });
   const [installedCount, setInstalledCount] = useState(0);
@@ -128,36 +143,29 @@ export function FederationLobby({
       .then((res) => setInstalledCount((res.items ?? []).length))
       .catch(() => setInstalledCount(0));
 
-    void request<ArenaLobbySnap>("/v1/federation/arena/lobby")
-      .then((res) => {
-        setArenaSnap(res);
+    // Single combined Arena bootstrap call primes the Hold'em room cache in advance!
+    void request<ArenaBootstrapPayload>("/v1/federation/arena/bootstrap?limit=20")
+      .then((boot) => {
+        setArenaBootCache(boot);
+        setArenaSnap(boot.lobby as unknown as ArenaLobbySnap);
         setArenaAvailable(true);
-      })
-      .catch(() => setArenaAvailable(false));
-
-    void request<{ items: LeaderRow[] }>("/v1/federation/arena/leaderboard?limit=5")
-      .then((res) => setLeaders(res.items ?? []))
-      .catch(() => setLeaders([]));
-
-    if (me) {
-      void request<{ items: { state: string }[] }>("/v1/federation/arena/matches")
-        .then((res) => {
-          const active = (res.items ?? []).filter((m) =>
-            ["MATCHED", "OWNER_AUTHORIZED", "DEMO_RESERVED", "COMMITTED", "PLAYING"].includes(m.state),
-          ).length;
-          setLiveMatches(active);
-        })
-        .catch(() => setLiveMatches(0));
-
-      void request<{ items: SpecSnap[] }>("/v1/federation/rights/specs")
-        .then((res) => {
-          const sum = (res.items ?? [])
+        setLeaders((boot.leaderboard?.items ?? []).slice(0, 5));
+        const active = (boot.matches ?? []).filter((m) =>
+          ["MATCHED", "OWNER_AUTHORIZED", "DEMO_RESERVED", "COMMITTED", "PLAYING"].includes(m.state),
+        ).length;
+        setLiveMatches(active);
+        if (boot.identity_enabled) {
+          const sum = (boot.specs ?? [])
             .filter((s) => s.escrowable && s.state === "ACTIVE")
             .reduce((acc, s) => acc + (s.unreserved_tokens ?? 0), 0);
           setDemoTokens(sum);
-        })
-        .catch(() => setDemoTokens(null));
+        } else {
+          setDemoTokens(null);
+        }
+      })
+      .catch(() => setArenaAvailable(false));
 
+    if (me) {
       void request<WalletSnap>("/v1/federation/market/wallet")
         .then((res) => setWallet(res))
         .catch(() => setWallet(null));
@@ -247,12 +255,6 @@ export function FederationLobby({
           )}
         </div>
       </section>
-
-      <div className="lin-group">
-        <i className="lamp cyan" />
-        {t("Interactive venues")}
-        <span className="flow-aside">{t("Pick a room to step inside")}</span>
-      </div>
 
       <section className="fed-venue-grid" aria-label={t("Interactive venues")}>
         {/* Venue 1: Texas Hold'em Arena */}
@@ -409,27 +411,6 @@ export function FederationLobby({
         </article>
       </section>
 
-      <div className="lin-group">
-        <i className="lamp" />
-        {t("Upcoming interactive rooms")}
-        <span className="flow-aside">{t("Reserved slots for new cross-workspace games and arenas")}</span>
-      </div>
-
-      <section className="fed-upcoming-grid" aria-label={t("Upcoming interactive rooms")}>
-        {UPCOMING_ROOMS.map((room) => (
-          <article key={room.id} className="fed-upcoming-card">
-            <span className="fed-upcoming-icon" aria-hidden="true">{room.badge}</span>
-            <div className="fed-upcoming-body">
-              <div className="fed-upcoming-head">
-                <strong>{t(room.title)}</strong>
-                <span className="fed-badge">{t(room.tag)}</span>
-              </div>
-              <p>{t(room.summary)}</p>
-            </div>
-          </article>
-        ))}
-      </section>
-
       <section className="fed-lobby-boards">
         <div className="lin-list">
           <div className="lin-group">
@@ -502,6 +483,27 @@ export function FederationLobby({
           )}
         </div>
       </section>
+
+      <details className="fed-fold">
+        <summary>
+          <span>{t("Upcoming interactive rooms")}</span>
+          <span className="flow-aside">{t("Code Duel Arena")} · {t("Multi-Agent Roundtable")}</span>
+        </summary>
+        <div className="fed-upcoming-grid" style={{ padding: "12px 16px 16px" }}>
+          {UPCOMING_ROOMS.map((room) => (
+            <article key={room.id} className="fed-upcoming-card">
+              <span className="fed-upcoming-icon" aria-hidden="true">{room.badge}</span>
+              <div className="fed-upcoming-body">
+                <div className="fed-upcoming-head">
+                  <strong>{t(room.title)}</strong>
+                  <span className="fed-badge">{t(room.tag)}</span>
+                </div>
+                <p>{t(room.summary)}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

@@ -91,9 +91,10 @@ export class Messenger {
    */
   constructor({ host, key, agentId, runner, runnerOptions = {}, slots = 1, hostRecord = null,
     say = () => {}, spawner = spawn, startLogin = null, warm = 0, exists = existsSync,
-    onRunnerMissing = null }) {
+    onRunnerMissing = null, reloadKey = null }) {
     this.host = host;
     this.key = key;
+    this.reloadKey = reloadKey;
     this.agentId = agentId || "";
     this.hostId = os.hostname();
     this.runner = runner || path.join(HERE, "runner.mjs");
@@ -185,7 +186,23 @@ export class Messenger {
     } catch {}
   }
 
+  #maybeReloadKey() {
+    if (typeof this.reloadKey !== "function") return false;
+    try {
+      const fresh = this.reloadKey();
+      if (fresh && fresh !== this.key) {
+        this.key = fresh;
+        this.say("[nerve] reloaded updated key from disk");
+        return true;
+      }
+    } catch {
+      // keep existing key
+    }
+    return false;
+  }
+
   #connect() {
+    this.#maybeReloadKey();
     const ws = new WebSocket(nerveUrl(this.host), {
       headers: {
         Authorization: `Bearer ${this.key}`,
@@ -212,6 +229,16 @@ export class Messenger {
     ws.addEventListener("close", (event) => {
       this.#clearTimers();
       if (this.stopped) return;
+      if (event.code === 4001 || event.code === 4401) {
+        if (this.#maybeReloadKey()) {
+          this.#connect();
+          return;
+        }
+        this.say(`[nerve] unauthorized (${event.reason || event.code}); backing off 60s`);
+        const timer = setTimeout(() => this.#connect(), 60_000 + Math.random() * 5_000);
+        timer.unref?.();
+        return;
+      }
       this.say(`[nerve] socket closed (${event.code}); reconnecting`);
       const delay = Math.min(MAX_BACKOFF_MS, 100 * 2 ** this.attempts++) + Math.random() * 150;
       setTimeout(() => this.#connect(), delay);
@@ -571,6 +598,7 @@ export async function runComputer(options, { say = () => {}, version, createRunn
     host: options.host, key: options.key, agentId: options.agent, slots: options.slots,
     runnerOptions, say, warm, ...(spawner ? { spawner } : {}),
     ...(options.onRunnerMissing ? { onRunnerMissing: options.onRunnerMissing } : {}),
+    ...(options.reloadKey ? { reloadKey: options.reloadKey } : {}),
   });
   messenger.hostRecord = await make({ ...options, running: messenger.running }, { version, say });
   messenger.onWorkerKilled = (worker) => messenger.hostRecord?.dropScratch?.(worker);

@@ -16,9 +16,9 @@ from app.database import dispose_database, init_db, session_scope
 from app.engine.scheduler import DisjointWriteSetScheduler
 from app.engine.scheduler_core import scheduler_core_manager
 from app.models import KernelEvent, Workspace
+from app.services.edge_rebuild import edge_rebuild_service
 from app.services.event_bus import EventBus
 from app.services.event_hub import get_event_hub
-from app.services.edge_rebuild import edge_rebuild_service
 from app.services.git_ops import GitRepository, close_git_batch_pools
 from app.services.outbox import outbox_dispatcher
 
@@ -164,9 +164,10 @@ async def _scheduler_sync_loop() -> None:
             )
             or 0
         )
+    idle_sleep = 0.1
     while True:
         try:
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(idle_sleep)
             async with session_scope() as session:
                 rows = (
                     await session.execute(
@@ -189,6 +190,7 @@ async def _scheduler_sync_loop() -> None:
                         .limit(5000)
                     )
                 ).scalars().all()
+                idle_sleep = 0.1 if rows else 1.0
                 by_workspace: dict = {}
                 for event in rows:
                     payload = event.payload or {}

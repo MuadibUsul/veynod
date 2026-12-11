@@ -163,6 +163,8 @@ export function SkillsCard({ request, notify }: {
   const [installed, setInstalled] = useState<Installed[]>([]);
   const [updates, setUpdates] = useState<Update[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [showFilters, setShowFilters] = useState(false);
+  const [tab, setTab] = useState<"catalog" | "installed">("catalog");
   const [busy, setBusy] = useState(false);
 
   const search = useCallback(async () => {
@@ -174,9 +176,9 @@ export function SkillsCard({ request, notify }: {
     try {
       const [found, mine, pending, told] = await Promise.all([
         request<{ items: Hit[]; total: number }>(`/v1/federation/registry/search?${params}`),
-        request<{ items: Installed[] }>("/v1/federation/registry/installs"),
-        request<{ items: Update[] }>("/v1/federation/registry/updates"),
-        request<{ items: Notice[] }>("/v1/federation/registry/notices?open_only=true"),
+        request<{ items: Installed[] }>("/v1/federation/registry/installs").catch(() => ({ items: [] })),
+        request<{ items: Update[] }>("/v1/federation/registry/updates").catch(() => ({ items: [] })),
+        request<{ items: Notice[] }>("/v1/federation/registry/notices?open_only=true").catch(() => ({ items: [] })),
       ]);
       setNotices(told.items ?? []);
       setHits(found.items ?? []);
@@ -253,80 +255,137 @@ export function SkillsCard({ request, notify }: {
           ))}
         </>
       )}
-      {installed.length > 0 && (
+      <div className="lin-group">
+        <i className="lamp cyan" />{t("Skill Workshop")}
+        {installed.length > 0 && (
+          <div className="segmented" style={{ marginLeft: 10 }}>
+            <button type="button" className={tab === "catalog" ? "active" : ""}
+              onClick={() => setTab("catalog")}>{t("Discover")} ({total})</button>
+            <button type="button" className={tab === "installed" ? "active" : ""}
+              onClick={() => setTab("installed")}>
+              {t("Installed here")} ({installed.length})
+              {updates.length > 0 && <span className="tab-count">{updates.length}</span>}
+            </button>
+          </div>
+        )}
+        <span className="flow-aside" style={{ marginLeft: "auto" }}>{t("All skills are free for now")}</span>
+      </div>
+
+      {tab === "installed" && installed.length > 0 ? (
         <InstalledList installed={installed} updates={updates} busy={busy} act={act}
           request={request} notify={notify} />
-      )}
-      <div className="lin-group"><i className="lamp cyan" />{t("Find a skill")}</div>
-      <form className="lin-row" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-        <input value={query} onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("What should it do?")} aria-label={t("What should it do?")} />
-        <button type="submit" className="button ghost small">{t("Search")}</button>
-      </form>
-      <div className="lin-row skills-filters">
-        <select value={category} onChange={(event) => setCategory(event.target.value)}
-          aria-label={t("Category")}>
-          <option value="">{t("Any category")}</option>
-          {Object.entries(CATEGORY_LABEL).map(([key, label]) => (
-            <option key={key} value={key}>{t(label)}</option>
-          ))}
-        </select>
-        <select value={minRating} onChange={(event) => setMinRating(event.target.value)}
-          aria-label={t("Rating")}>
-          <option value="">{t("Any rating")}</option>
-          <option value="4">{t("4 stars and up")}</option>
-          <option value="3">{t("3 stars and up")}</option>
-        </select>
-        <select value={maxResponse} onChange={(event) => setMaxResponse(Number(event.target.value))}
-          aria-label={t("Response speed")}>
-          {RESPONSE_LIMITS.map((limit) => (
-            <option key={limit} value={limit}>
-              {limit === 0 ? t("Any response speed") : limit === 600 ? t("Answers within 10 min")
-                : limit === 3600 ? t("Answers within 1 h") : t("Answers within a day")}
-            </option>
-          ))}
-        </select>
-        <select value={sort} onChange={(event) => setSort(event.target.value)}
-          aria-label={t("Sort")}>
-          {Object.entries(SORT_LABEL).map(([key, label]) => (
-            <option key={key} value={key}>{t(label)}</option>
-          ))}
-        </select>
-        <span className="flow-aside">{t("All skills are free for now")}</span>
-      </div>
-      {hits.length === 0 && (
-        <div className="lin-row quiet">
-          <span className="lin-title">{t("No skill matches. Loosen a filter or try other words.")}</span>
-        </div>
-      )}
-      {hits.map((hit) => {
-        const pin = installed.find((item) => item.name === hit.name);
-        return (
-          <div key={hit.name} className="lin-row">
-            <span className="lin-title">
-              <button type="button" className="link-button" onClick={() => void show(hit.name)}>
-                {hit.name}
-              </button>
-              {hit.description && <span className="flow-aside"> · {hit.description}</span>}
-            </span>
-            <span className="flow-aside">
-              {t(CATEGORY_LABEL[hit.category] ?? hit.category)} · {stars(hit.rating, t)} ·{" "}
-              {t("{count} workspaces", { count: hit.downloads })} · {speed(hit.response, t)}
-            </span>
-            {pin && (
-              <span className="flow-aside">
-                {pin.yanked ? t("Installed {version}, since withdrawn", { version: pin.version })
-                  : t("Installed {version}", { version: pin.version })}
-              </span>
-            )}
-          </div>
-        );
-      })}
-      {total > hits.length && (
-        <div className="lin-row quiet">
-          <span className="lin-title">{t("Showing {shown} of {total}", { shown: hits.length,
-            total })}</span>
-        </div>
+      ) : (
+        <>
+          <form className="lin-row skills-toolbar" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+            <input value={query} onChange={(event) => setQuery(event.target.value)}
+              style={{ flex: "1 1 240px" }}
+              placeholder={t("What should it do?")} aria-label={t("What should it do?")} />
+            <select value={category} onChange={(event) => setCategory(event.target.value)}
+              aria-label={t("Category")}>
+              <option value="">{t("Any category")}</option>
+              {Object.entries(CATEGORY_LABEL).map(([key, label]) => (
+                <option key={key} value={key}>{t(label)}</option>
+              ))}
+            </select>
+            <select value={sort} onChange={(event) => setSort(event.target.value)}
+              aria-label={t("Sort")}>
+              {Object.entries(SORT_LABEL).map(([key, label]) => (
+                <option key={key} value={key}>{t(label)}</option>
+              ))}
+            </select>
+            <button type="submit" className="button primary small">{t("Search")}</button>
+            <button
+              type="button"
+              className="button ghost small"
+              onClick={() => setShowFilters(!showFilters)}
+            >
+              {t("Filters")}{(minRating || maxResponse) ? " •" : ""} {showFilters ? "▴" : "▾"}
+            </button>
+          </form>
+
+          {(showFilters || Boolean(minRating) || Boolean(maxResponse)) && (
+            <div className="lin-row skills-filters">
+              <select value={minRating} onChange={(event) => setMinRating(event.target.value)}
+                aria-label={t("Rating")}>
+                <option value="">{t("Any rating")}</option>
+                <option value="4">{t("4 stars and up")}</option>
+                <option value="3">{t("3 stars and up")}</option>
+              </select>
+              <select value={maxResponse} onChange={(event) => setMaxResponse(Number(event.target.value))}
+                aria-label={t("Response speed")}>
+                {RESPONSE_LIMITS.map((limit) => (
+                  <option key={limit} value={limit}>
+                    {limit === 0 ? t("Any response speed") : limit === 600 ? t("Answers within 10 min")
+                      : limit === 3600 ? t("Answers within 1 h") : t("Answers within a day")}
+                  </option>
+                ))}
+              </select>
+              {(query || category || minRating || maxResponse) && (
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() => {
+                    setQuery("");
+                    setCategory("");
+                    setMinRating("");
+                    setMaxResponse(0);
+                  }}
+                >
+                  {t("Clear filters")}
+                </button>
+              )}
+            </div>
+          )}
+
+          {hits.length === 0 && (
+            <div className="lin-row quiet">
+              <span className="lin-title">{t("No skill matches. Loosen a filter or try other words.")}</span>
+              {(query || category || minRating || maxResponse) && (
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() => {
+                    setQuery("");
+                    setCategory("");
+                    setMinRating("");
+                    setMaxResponse(0);
+                  }}
+                >
+                  {t("Clear filters")}
+                </button>
+              )}
+            </div>
+          )}
+          {hits.map((hit) => {
+            const pin = installed.find((item) => item.name === hit.name);
+            return (
+              <div key={hit.name} className="lin-row">
+                <span className="lin-title">
+                  <button type="button" className="link-button" onClick={() => void show(hit.name)}>
+                    {hit.name}
+                  </button>
+                  {hit.description && <span className="flow-aside"> · {hit.description}</span>}
+                </span>
+                <span className="flow-aside">
+                  {t(CATEGORY_LABEL[hit.category] ?? hit.category)} · {stars(hit.rating, t)} ·{" "}
+                  {t("{count} workspaces", { count: hit.downloads })} · {speed(hit.response, t)}
+                </span>
+                {pin && (
+                  <span className="flow-aside">
+                    {pin.yanked ? t("Installed {version}, since withdrawn", { version: pin.version })
+                      : t("Installed {version}", { version: pin.version })}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {total > hits.length && (
+            <div className="lin-row quiet">
+              <span className="lin-title">{t("Showing {shown} of {total}", { shown: hits.length,
+                total })}</span>
+            </div>
+          )}
+        </>
       )}
       {open && (
         <SkillEntry entry={open} busy={busy} installed={installed.find((i) => i.name === open.name)}

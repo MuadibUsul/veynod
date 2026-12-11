@@ -94,12 +94,12 @@ const SEAT_LABEL: Record<Seat["seat"], string> = {
   review: "Reviews",
 };
 
-const INSTALL = "npx veynod --run-tasks";
+const INSTALL = "npx veynod@latest --run-tasks";
 const RUNTIME_INSTALL = {
   claude: "npm install -g @anthropic-ai/claude-code",
   codex: "npm install -g @openai/codex && codex login",
 };
-const RECONNECT = "npx veynod --run-tasks";
+const RECONNECT = "npx veynod@latest --run-tasks";
 // Re-running keeps the computer's settings, so the upgrade is the same one command.
 const UPGRADE = "npx veynod@latest";
 
@@ -141,6 +141,7 @@ export function HostsPanel({
   const [computers, setComputers] = useState<Computer[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<Computer | null>(null);
+  const [showConnectCmd, setShowConnectCmd] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -195,9 +196,16 @@ export function HostsPanel({
       <div className="lin-group">
         <i className={`lamp ${online ? "green" : ""}`} />
         {t("Computers")}
-        <span className="lin-count">{online} / {computers.length} {t("online")}</span>
-        {computers.length > 0 && <span className="flow-aside">{t("{n} free seats", { n: free })}</span>}
+        <span className="lin-count">{online}/{computers.length} {t("online")} · {t("{n} free seats", { n: free })}</span>
+        {computers.length > 0 && (
+          <span className="flow-aside">
+            <button type="button" className="button ghost small" onClick={() => setShowConnectCmd((v) => !v)}>
+              {showConnectCmd ? t("Done") : t("+ Connect")}
+            </button>
+          </span>
+        )}
       </div>
+      <div className="hosts-grid">
       {computers.map((computer) => {
         const left = quotaLeft(computer);
         const runtimes = computer.runtimes.filter((runtime) => runtime.available).map((runtime) => runtimeName(runtime.id));
@@ -247,15 +255,20 @@ export function HostsPanel({
                 );
               })}
             </div>
-            <p className="station-kernel">
-              {t("Worktree")} {computer.kernel?.worktree || "idle"}
-              {" · "}
-              {t("Lease")} {computer.kernel?.lease || "none"}
-              {computer.kernel?.gate ? ` · ${t("Gate")} ${computer.kernel.gate}` : ""}
-              {(computer.kernel?.leases?.[0]?.write_set || []).length
-                ? ` · ${computer.kernel!.leases![0].write_set!.join(", ")}`
-                : ""}
-            </p>
+            {((computer.kernel?.worktree && computer.kernel.worktree !== "idle")
+              || (computer.kernel?.lease && computer.kernel.lease !== "none")
+              || Boolean(computer.kernel?.gate)
+              || (computer.kernel?.leases?.[0]?.write_set || []).length > 0) && (
+              <p className="station-kernel">
+                {t("Worktree")} {computer.kernel?.worktree || "idle"}
+                {" · "}
+                {t("Lease")} {computer.kernel?.lease || "none"}
+                {computer.kernel?.gate ? ` · ${t("Gate")} ${computer.kernel.gate}` : ""}
+                {(computer.kernel?.leases?.[0]?.write_set || []).length
+                  ? ` · ${computer.kernel!.leases![0].write_set!.join(", ")}`
+                  : ""}
+              </p>
+            )}
             {left !== null && (
               <div className="station-quota">
                 <span>{t("Quota left")}</span>
@@ -312,19 +325,22 @@ export function HostsPanel({
           </div>
         );
       })}
+      </div>
       {connecting && (
         <SubscriptionConnect request={request} hostId={connecting.computer_id} computerName={connecting.name}
           logins={connecting.logins ?? []} signedIn={connecting.signed_in ?? []}
           onClose={() => setConnecting(null)}
           onConnected={() => { notify(t("Subscription connected.")); void load(); }} />
       )}
-      <div className={`lin-row quiet station-connect${computers.length ? "" : " empty"}`}>
-        <span className="lin-title">
-          {computers.length ? t("Connect a computer:")
-            : t("No computer works for this workspace yet. On the computer that should do the work, run:")}
-        </span>
-        <code>{INSTALL}</code>
-      </div>
+      {(computers.length === 0 || showConnectCmd) && (
+        <div className={`lin-row quiet station-connect${computers.length ? "" : " empty"}`}>
+          <span className="lin-title">
+            {computers.length ? t("Connect a computer:")
+              : t("No computer works for this workspace yet. On the computer that should do the work, run:")}
+          </span>
+          <code>{INSTALL}</code>
+        </div>
+      )}
     </section>
   );
 }

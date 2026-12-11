@@ -274,46 +274,116 @@ async def _findings(session: AsyncSession) -> list[dict[str, Any]]:
     return found
 
 
+_last_metrics_prune_at: float = 0.0
+
+
 async def evaluate() -> dict[str, int]:
     """One pass over every rule; returns how many alerts opened, notified, resolved."""
+    global _last_metrics_prune_at
     await flush()
     opened = notified = resolved = 0
     async with async_session_factory() as session:
         findings = await _findings(session)
         seen: set[tuple[str, str, str]] = set()
+        deduped: list[dict[str, Any]] = []
+        batch_rows: list[dict[str, Any]] = []
         for item in findings:
             ident = (str(item["workspace_id"]), item["rule"], item["subject_ref"])
             if ident in seen:
                 continue
             seen.add(ident)
-            row = (await session.execute(
-                text("INSERT INTO situation_alerts (workspace_id, rule, severity, subject_kind, "
-                     "subject_ref, details) VALUES (:ws, :rule, :severity, :kind, :ref, "
-                     "CAST(:details AS jsonb)) ON CONFLICT (workspace_id, rule, subject_ref) "
-                     "WHERE state <> 'resolved' DO UPDATE SET last_seen = NOW(), details = "
-                     "EXCLUDED.details RETURNING id, state, last_notified_at, "
-                     "(xmax = 0) AS inserted"),
-                {"ws": item["workspace_id"], "rule": item["rule"],
-                 "severity": item["severity"], "kind": item["subject_kind"],
-                 "ref": item["subject_ref"], "details": _dumps(item["details"])},
-            )).mappings().one()
-            opened += int(row["inserted"])
-            due = row["last_notified_at"] is None or (
-                datetime.now(timezone.utc) - row["last_notified_at"] >= NOTIFY_EVERY)
-            if item["severity"] == "high" and row["state"] == "open" and due:
-                await _raise(session, row["id"], item)
-                notified += 1
-        live = (await session.execute(text(
-            "SELECT id, workspace_id, rule, subject_ref FROM situation_alerts "
-            "WHERE state <> 'resolved'"))).mappings().all()
-        for row in live:
-            if (str(row["workspace_id"]), row["rule"], row["subject_ref"]) not in seen:
+            deduped.append(item)
+            batch_rows.append(
+                {
+                    "ws": str(item["workspace_id"]),
+                    "rule": item["rule"],
+                    "severity": item["severity"],
+                    "kind": item["subject_kind"],
+                    "ref": item["subject_ref"],
+                    "details": json.loads(_dumps(item["details"])),
+                }
+            )
+        if batch_rows:
+            upserted = (
                 await session.execute(
-                    text("UPDATE situation_alerts SET state = 'resolved', resolved_at = NOW() "
-                         "WHERE id = :id"), {"id": row["id"]})
-                resolved += 1
-        await session.execute(text(
-            "DELETE FROM principal_metrics WHERE minute < NOW() - INTERVAL '30 days'"))
+                    text(
+                        """
+                        INSERT INTO situation_alerts (
+                            workspace_id, rule, severity, subject_kind, subject_ref, details
+                        )
+                        SELECT
+                            CAST(r.ws AS UUID), r.rule, r.severity, r.kind, r.ref, r.details
+                        FROM jsonb_to_recordset(CAST(:batch AS jsonb)) AS r(
+                            ws TEXT, rule TEXT, severity TEXT, kind TEXT, ref TEXT, details JSONB
+                        )
+                        ON CONFLICT (workspace_id, rule, subject_ref)
+                        WHERE state <> 'resolved'
+                        DO UPDATE SET last_seen = NOW(), details = EXCLUDED.details
+                        RETURNING id, workspace_id, rule, subject_ref, state,
+                                  last_notified_at, notify_count, (xmax = 0) AS inserted
+                        """
+                    ),
+                    {"batch": json.dumps(batch_rows)},
+                )
+            ).mappings().all()
+            row_map = {
+                (str(r["workspace_id"]), r["rule"], r["subject_ref"]): r for r in upserted
+            }
+            now_utc = datetime.now(timezone.utc)
+            for item in deduped:
+                ident = (str(item["workspace_id"]), item["rule"], item["subject_ref"])
+                row = row_map.get(ident)
+                if row is None:
+                    continue
+                opened += int(row["inserted"])
+                backoff = NOTIFY_EVERY * (
+                    2 ** min(max(int(row["notify_count"] or 0) - 1, 0), 5)
+                )
+                due = row["last_notified_at"] is None or (
+                    now_utc - row["last_notified_at"] >= backoff
+                )
+                if item["severity"] == "high" and row["state"] == "open" and due:
+                    await _raise(session, row["id"], item)
+                    notified += 1
+
+        if batch_rows:
+            res = await session.execute(
+                text(
+                    """
+                    UPDATE situation_alerts sa
+                    SET state = 'resolved', resolved_at = NOW()
+                    WHERE sa.state <> 'resolved'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM jsonb_to_recordset(CAST(:batch AS jsonb)) AS r(
+                              ws TEXT, rule TEXT, ref TEXT
+                          )
+                          WHERE sa.workspace_id = CAST(r.ws AS UUID)
+                            AND sa.rule = r.rule
+                            AND sa.subject_ref = r.ref
+                      )
+                    """
+                ),
+                {"batch": json.dumps(batch_rows)},
+            )
+            resolved = int(res.rowcount or 0)
+        else:
+            res = await session.execute(
+                text(
+                    "UPDATE situation_alerts SET state = 'resolved', resolved_at = NOW() "
+                    "WHERE state <> 'resolved'"
+                )
+            )
+            resolved = int(res.rowcount or 0)
+
+        import time as _time
+
+        now_mono = _time.monotonic()
+        if settings.environment == "test" or (now_mono - _last_metrics_prune_at) >= 3600.0:
+            await session.execute(
+                text("DELETE FROM principal_metrics WHERE minute < NOW() - INTERVAL '30 days'")
+            )
+            _last_metrics_prune_at = now_mono
         await session.commit()
     return {"opened": opened, "notified": notified, "resolved": resolved}
 

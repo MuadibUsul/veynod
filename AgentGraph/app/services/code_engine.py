@@ -51,6 +51,21 @@ class CodeEngineError(RuntimeError):
         self.status_code = status_code
 
 
+_HTTP_CLIENTS: dict[tuple[str, float], httpx.AsyncClient] = {}
+
+
+def _shared_http_client(base_url: str, timeout: float) -> httpx.AsyncClient:
+    key = (base_url, float(timeout))
+    client = _HTTP_CLIENTS.get(key)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=timeout,
+            limits=httpx.Limits(max_keepalive_connections=8, max_connections=20),
+        )
+        _HTTP_CLIENTS[key] = client
+    return client
+
+
 class KernelEngineClient:
     def __init__(self, base_url: str, admin_key: str, timeout: float = 45) -> None:
         self.base_url = base_url.rstrip("/")
@@ -59,16 +74,23 @@ class KernelEngineClient:
 
     async def _request(self, method: str, path: str, *, json: Any = None,
                        params: dict[str, Any] | None = None) -> Any:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            try:
+        client = _shared_http_client(self.base_url, self.timeout)
+        try:
+            _status, body = await kernel_http.request(
+                client, method, self.base_url + path,
+                auth=kernel_http.KernelAuth(admin_key=self.admin_key),
+                params=params, json_body=json)
+        except kernel_http.KernelHTTPError as exc:
+            raise CodeEngineError(
+                str(exc), 502 if exc.unreachable or exc.status >= 500 else exc.status,
+            ) from exc
+        except RuntimeError:
+            _HTTP_CLIENTS.pop((self.base_url, float(self.timeout)), None)
+            async with httpx.AsyncClient(timeout=self.timeout) as one_shot:
                 _status, body = await kernel_http.request(
-                    client, method, self.base_url + path,
+                    one_shot, method, self.base_url + path,
                     auth=kernel_http.KernelAuth(admin_key=self.admin_key),
                     params=params, json_body=json)
-            except kernel_http.KernelHTTPError as exc:
-                raise CodeEngineError(
-                    str(exc), 502 if exc.unreachable or exc.status >= 500 else exc.status,
-                ) from exc
         return body
 
     async def create_artifact(
@@ -942,15 +964,22 @@ async def code_projection_event_loop() -> None:
 
 async def code_projection_loop() -> None:
     while True:
+        synced = 0
         try:
             stats = await project_code_runs_once()
-            if stats["synced"] or stats["errors"]:
+            synced = int(stats.get("synced") or 0)
+            if synced or stats["errors"]:
                 logger.info("code projection: %s", stats)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - the loop must survive
             logger.exception("code projection loop failed")
-        await asyncio.sleep(max(5, settings.code_projection_interval_seconds))
+        idle_floor = 60 if settings.event_dispatch_enabled else 15
+        await asyncio.sleep(
+            max(5, settings.code_projection_interval_seconds)
+            if synced
+            else max(idle_floor, settings.code_projection_interval_seconds)
+        )
 
 
 __all__ = [

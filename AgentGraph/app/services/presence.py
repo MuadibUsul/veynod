@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -28,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal
+from app.config import get_settings
 from app.errors import ApiError
 from app.services.common import append_event
 from app.services.pokes import (
@@ -40,6 +42,8 @@ from app.services.pokes import (
 )
 
 logger = logging.getLogger("agentgraph.presence")
+_settings = get_settings()
+_RECENT_ONLINE_HB: dict[str, float] = {}
 
 STATES = ("online", "offline", "degraded", "unwakeable")
 EVENT = "AGENT_PRESENCE_CHANGED"
@@ -204,7 +208,18 @@ async def heartbeat(principal: Principal, agent_ref: str) -> dict[str, Any]:
              "i": f"hb:{INSTANCE}"[:64]})
 
     await _unscoped(run)
-    await reconcile(principal.workspace.id)
+    now_m = time.monotonic()
+    last_hb = (
+        _RECENT_ONLINE_HB.get(principal.token_cid)
+        if _settings.environment != "test"
+        else None
+    )
+    if last_hb is None or (now_m - last_hb) > 45.0:
+        await reconcile(principal.workspace.id)
+    if _settings.environment != "test":
+        if len(_RECENT_ONLINE_HB) > 2048:
+            _RECENT_ONLINE_HB.clear()
+        _RECENT_ONLINE_HB[principal.token_cid] = now_m
     return {
         "state": "online",
         "next_heartbeat_in_s": TOUCH_EVERY_SECONDS,

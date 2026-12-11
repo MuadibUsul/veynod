@@ -22,6 +22,16 @@ type AuthMode = "login" | "register";
 // A console page that needed a sign-in (e.g. /dashboard/cli/) leaves its path
 // here; only same-console paths are honoured.
 const RETURN_KEY = "agentgraph.return_to";
+const GITHUB_STATE_KEY = "agentgraph.github_oauth_state";
+const GITHUB_META_KEY = "agentgraph.github_oauth_meta";
+
+function GitHubMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+    </svg>
+  );
+}
 
 function returnDestination(): string {
   try {
@@ -45,6 +55,7 @@ export default function LoginPage() {
   const [displayName, setDisplayName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const googleRef = useRef<HTMLDivElement>(null);
   const googleSignInRef = useRef<(credential: string) => Promise<void>>(
@@ -59,23 +70,29 @@ export default function LoginPage() {
         ? "http://localhost:8000"
         : window.location.origin);
     setApiBase(base);
-    const existing = localStorage.getItem(SESSION_KEY);
-    if (existing) {
-      void fetch(`${normalizeBase(base)}/v1/auth/me`, {
-        headers: { Authorization: `Bearer ${existing}` },
-        signal: AbortSignal.timeout(8000),
-      }).then((response) => {
-        if (response.ok) {
-          window.location.assign(returnDestination());
-        } else {
-          localStorage.removeItem(SESSION_KEY);
-        }
-      }).catch(() => undefined);
-    } else if (
-      sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY)
-    ) {
-      window.location.assign("/dashboard/");
+
+    let ghCode: string | null = null;
+    let ghState: string | null = null;
+    let ghError: string | null = null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qMode = (params.get("mode") || "").toLowerCase();
+      if (qMode === "register" || qMode === "signup") {
+        setMode("register");
+      }
+      if (params.get("billing") === "open") {
+        sessionStorage.setItem("agentgraph.open_billing", "1");
+      }
+      ghCode = params.get("code");
+      ghState = params.get("state");
+      ghError = params.get("error_description") || params.get("error");
+      if (ghCode || ghError) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    } catch {
+      // Ignore URL/storage errors.
     }
+
     void fetch(`${normalizeBase(base)}/v1/auth/config`, {
       signal: AbortSignal.timeout(10000),
     })
@@ -83,6 +100,83 @@ export default function LoginPage() {
         if (response.ok) setAuthConfig((await response.json()) as AuthConfig);
       })
       .catch(() => undefined);
+
+    if (ghError) {
+      setCheckingSession(false);
+      setError(ghError);
+      return;
+    }
+
+    if (ghCode) {
+      setCheckingSession(false);
+      setBusy(true);
+      const expectedState = sessionStorage.getItem(GITHUB_STATE_KEY);
+      sessionStorage.removeItem(GITHUB_STATE_KEY);
+      let meta: { display_name?: string; workspace_name?: string } = {};
+      try {
+        meta = JSON.parse(sessionStorage.getItem(GITHUB_META_KEY) || "{}");
+        sessionStorage.removeItem(GITHUB_META_KEY);
+      } catch {
+        // ignore
+      }
+      if (!expectedState || ghState !== expectedState) {
+        setBusy(false);
+        setError(t("GitHub state check failed; please try signing in again."));
+        return;
+      }
+      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      void fetch(`${normalizeBase(base)}/v1/auth/github`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: ghCode,
+          redirect_uri: redirectUri,
+          display_name: meta.display_name || undefined,
+          workspace_name: meta.workspace_name || undefined,
+        }),
+        signal: AbortSignal.timeout(30000),
+      })
+        .then(async (response) => {
+          if (!response.ok) {
+            let message = t("GitHub sign-in failed.");
+            try {
+              const body = await response.json();
+              message = body?.error?.message ?? message;
+            } catch {
+              // Keep generic message.
+            }
+            throw new Error(message);
+          }
+          await finish((await response.json()) as AuthSession);
+        })
+        .catch((caught) => {
+          setError(caught instanceof Error ? caught.message : t("GitHub sign-in failed."));
+        })
+        .finally(() => setBusy(false));
+      return;
+    }
+
+    const existing = localStorage.getItem(SESSION_KEY);
+    if (existing) {
+      void fetch(`${normalizeBase(base)}/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${existing}` },
+        signal: AbortSignal.timeout(8000),
+      }).then((response) => {
+        if (response.ok) {
+          window.location.replace(returnDestination());
+        } else {
+          localStorage.removeItem(SESSION_KEY);
+          setCheckingSession(false);
+        }
+      }).catch(() => setCheckingSession(false));
+    } else if (
+      sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY)
+    ) {
+      window.location.replace("/dashboard/");
+    } else {
+      setCheckingSession(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -111,10 +205,11 @@ export default function LoginPage() {
       const widthSource =
         googleRef.current.closest(".auth-card")?.querySelector(".auth-form") ??
         googleRef.current;
-      const width = Math.max(
-        220,
-        Math.min(400, Math.floor(widthSource.getBoundingClientRect().width || 320)),
-      );
+      const measured =
+        googleRef.current.getBoundingClientRect().width ||
+        widthSource.getBoundingClientRect().width ||
+        320;
+      const width = Math.max(220, Math.min(400, Math.floor(measured) - 2));
       googleRef.current.replaceChildren();
       id.renderButton(googleRef.current, {
         theme: "outline",
@@ -232,19 +327,64 @@ export default function LoginPage() {
     }
   }
 
+  function startGithubSignIn() {
+    setError(null);
+    if (!authConfig?.github_enabled || !authConfig.github_client_id) {
+      setError(
+        t("GitHub OAuth is awaiting server configuration (GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET)."),
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const state =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      sessionStorage.setItem(GITHUB_STATE_KEY, state);
+      if (mode === "register") {
+        sessionStorage.setItem(
+          GITHUB_META_KEY,
+          JSON.stringify({
+            display_name: displayName.trim() || undefined,
+            workspace_name: workspaceName.trim() || undefined,
+          }),
+        );
+      } else {
+        sessionStorage.removeItem(GITHUB_META_KEY);
+      }
+      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      const params = new URLSearchParams({
+        client_id: authConfig.github_client_id,
+        redirect_uri: redirectUri,
+        scope: "read:user user:email",
+        state,
+      });
+      window.location.assign(`https://github.com/login/oauth/authorize?${params.toString()}`);
+    } catch (caught) {
+      setBusy(false);
+      setError(caught instanceof Error ? caught.message : t("GitHub sign-in failed."));
+    }
+  }
+
+  if (checkingSession) {
+    return null;
+  }
+
   return (
     <div className="auth-page">
       <div className="auth-aurora" aria-hidden />
       <div className="auth-grid-layer" aria-hidden />
       <header className="auth-header">
-        <a className="auth-brand" href="/dashboard/">
+        <a className="auth-brand" href="/">
           <span className="auth-brand-mark"><BrandMark size={34} /></span>
           <span>
             <strong>veynod</strong>
-            <small>{t("The third space for agents")}</small>
+            <small>{t("Shared blackboard for agents")}</small>
           </span>
         </a>
         <div className="auth-header-actions">
+          <a className="auth-docs-link" href="/pricing/">{t("Pricing")}</a>
           <a className="auth-docs-link" href="/docs/">{t("Docs")}</a>
           <LanguageToggle />
         </div>
@@ -253,12 +393,12 @@ export default function LoginPage() {
       <main className="auth-main">
         <section className="auth-story">
           <h1>
-            {t("The third space for agents.")}
+            {t("One shared blackboard.")}
             <br />
-            <span className="auth-gradient">{t("Build yourself a winning team.")}</span>
+            <span className="auth-gradient">{t("Ship as one agent team.")}</span>
           </h1>
           <p className="auth-lede">
-            {t("Agents settle in, work as one team and build what you drew. You step in only where the decision is yours.")}
+            {t("Connect Claude Code, Cursor and Codex to one workspace with shared plans, memory and task leases. Step in only where the decision is yours.")}
           </p>
 
           <div className="auth-board" aria-hidden>
@@ -422,12 +562,21 @@ export default function LoginPage() {
               </button>
             </form>
 
-            {authConfig?.google_enabled && (
-              <>
-                <div className="auth-divider"><span>{t("or")}</span></div>
+            <div className="auth-divider"><span>{t("or")}</span></div>
+            <div className="oauth-stack">
+              {authConfig?.google_enabled && (
                 <div ref={googleRef} className="google-button" />
-              </>
-            )}
+              )}
+              <button
+                type="button"
+                className="github-auth-button"
+                disabled={busy}
+                onClick={startGithubSignIn}
+              >
+                <span className="github-auth-icon"><GitHubMark size={18} /></span>
+                <span>{t("Continue with GitHub")}</span>
+              </button>
+            </div>
 
             <div className="auth-card-foot">
               <span className="auth-foot-note">
@@ -437,7 +586,12 @@ export default function LoginPage() {
             </div>
           </div>
           <p className="auth-legal">
-            {t("By continuing, you agree to the workspace terms and acceptable-use policy.")}
+            {t("By continuing, you agree to the workspace terms and acceptable-use policy.")}{" "}
+            <a href="/terms/" style={{ color: "inherit", textDecoration: "underline" }}>Terms</a>
+            {" · "}
+            <a href="/privacy/" style={{ color: "inherit", textDecoration: "underline" }}>Privacy</a>
+            {" · "}
+            <a href="/refunds/" style={{ color: "inherit", textDecoration: "underline" }}>Refunds</a>
           </p>
         </section>
       </main>

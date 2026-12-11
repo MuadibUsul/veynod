@@ -9,7 +9,13 @@ from app.services.accounts import (
     update_human_user,
 )
 from app.services.accounts import (
+    github_login as human_github_login,
+)
+from app.services.accounts import (
     google_login as human_google_login,
+)
+from app.services.accounts import (
+    link_github as human_link_github,
 )
 from app.services.accounts import (
     link_google as human_link_google,
@@ -193,8 +199,10 @@ __all__ = [
     "workspace_stats",
     "create_human_user",
     "list_human_users",
+    "human_github_login",
     "human_google_login",
     "human_change_password",
+    "human_link_github",
     "human_link_google",
     "human_login",
     "human_me",

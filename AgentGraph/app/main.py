@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import hmac
 import logging
+import mimetypes
 import re
 import time
 from contextlib import asynccontextmanager, suppress
@@ -26,16 +28,18 @@ from fastapi.responses import (
     Response,
 )
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import capabilities
 from app.api.admin_routes import router as admin_router
 from app.api.agent_run_page import router as agent_run_page_router
 from app.api.agent_run_routes import router as agent_run_router
 from app.api.auth_routes import router as auth_router
+from app.api.billing_routes import human_billing_router, webhook_router
 from app.api.blob_routes import router as blob_router
 from app.api.code_page import router as code_page_router
 from app.api.code_routes import router as code_router
@@ -45,6 +49,8 @@ from app.api.federation_arena_routes import admin_router as federation_arena_adm
 from app.api.federation_arena_routes import router as federation_arena_router
 from app.api.federation_routes import admin_router as federation_admin_router
 from app.api.federation_routes import router as federation_router
+from app.api.fs_routes import admin_router as fs_admin_router
+from app.api.fs_routes import router as fs_router
 from app.api.human_routes import router as human_router
 from app.api.inbox_stream import router as inbox_stream_router
 from app.api.oauth_routes import router as oauth_router
@@ -60,6 +66,7 @@ from app.api.stream_routes import router as stream_router
 from app.api.v1_routes import router as v1_router
 from app.api.wellknown_routes import router as wellknown_router
 from app.api.ws_nerve_routes import router as nerve_router
+from app.collaboration_page import render_collaboration_page
 from app.concurrency import ConcurrencyLimitMiddleware, DatabaseAdmissionMiddleware
 from app.config import get_settings
 from app.database import apply_schema, check_database, engine
@@ -71,8 +78,10 @@ from app.integration_pages import (
     render_integration_page,
     render_integrations_hub,
 )
+from app.legal_pages import render_legal_page
 from app.mcp_server.server import create_http_app, mcp
 from app.middleware import RequestContextMiddleware
+from app.pricing_page import render_pricing_page
 from app.protocol_middleware import ProtocolMiddleware
 from app.root_page import ROOT_PRIMITIVES, render_root_page
 from app.seo_geo import llms_full, llms_index, mcp_reference
@@ -85,6 +94,8 @@ from app.versioning import BASELINE_VERSION, LATEST_VERSION
 from app.vs_pages import COMPARISONS, render_vs_hub, render_vs_page
 
 settings = get_settings()
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 # Public origin used in search metadata. Deliberately fixed: a misconfigured
 # deployment must not publish a localhost or staging canonical URL.
@@ -264,6 +275,25 @@ async def lifespan(app: FastAPI):
         background.append(
             asyncio.create_task(backup_scheduler_loop(), name="agentgraph-backups")
         )
+    if settings.environment != "test":
+        async def _warm_blob_caches() -> None:
+            await asyncio.sleep(2.0)
+            with suppress(Exception):
+                key = f"llms_full:{settings.app_version}"
+                if _get_blob(key, 3600.0) is None:
+                    async with _llms_full_lock:
+                        if _get_blob(key, 3600.0) is None:
+                            tools = await mcp.list_tools()
+                            await asyncio.to_thread(
+                                lambda: _store_blob(
+                                    key,
+                                    llms_full(settings.app_version) + "\n" + mcp_reference(tools),
+                                )
+                            )
+
+        background.append(
+            asyncio.create_task(_warm_blob_caches(), name="agentgraph-warm-blobs")
+        )
     try:
         if settings.mcp_enabled:
             async with mcp.session_manager.run():
@@ -326,76 +356,110 @@ _CSP = (
     "default-src 'self'; base-uri 'self'; object-src 'none'; "
     "frame-ancestors 'none'; form-action 'self'; "
     "script-src 'self' 'unsafe-inline' https://accounts.google.com "
-    "https://www.gstatic.com https://cdn.jsdelivr.net; "
+    "https://www.gstatic.com https://cdn.jsdelivr.net "
+    "https://cdn.paddle.com https://sandbox-cdn.paddle.com "
+    "https://public.profitwell.com; "
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
-    "https://fonts.googleapis.com https://accounts.google.com; "
+    "https://fonts.googleapis.com https://accounts.google.com "
+    "https://cdn.paddle.com https://sandbox-cdn.paddle.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https:; "
+    "media-src 'self' data: blob:; "
     "connect-src 'self' https://accounts.google.com "
-    "https://oauth2.googleapis.com; "
-    "frame-src https://accounts.google.com"
+    "https://oauth2.googleapis.com https://*.paddle.com https://*.profitwell.com; "
+    "frame-src 'self' blob: https://accounts.google.com https://*.paddle.com "
+    "https://*.profitwell.com"
 )
 
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
-    if request.url.hostname == "www.veynod.com":
-        target = f"{SEO_SITE_URL}{request.url.path}"
-        if request.url.query:
-            target += f"?{request.url.query}"
-        return RedirectResponse(target, status_code=301)
-    # Chinese docs used to be a client-side switch (?lang=zh); they have their own URLs now.
-    if request.url.path.startswith("/docs") and request.query_params.get("lang") == "zh":
-        rest = request.url.path.removeprefix("/docs").strip("/")
-        return RedirectResponse(f"/zh/docs/{rest + '/' if rest else ''}", status_code=301)
-    response = await call_next(request)
-    response.headers.setdefault("Content-Security-Policy", _CSP)
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault(
-        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
-    )
-    if settings.is_production:
-        response.headers.setdefault(
-            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-        )
-    path = request.url.path
-    if _is_private_path(path):
-        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
-    elif (
-        (path.startswith("/docs") or path.startswith("/zh/docs"))
-        and response.status_code == 200
-        and response.headers.get("content-type", "").startswith("text/html")
-    ):
-        prefix = "/zh/docs/" if path.startswith("/zh/") else "/docs/"
-        slug = path.removeprefix("/zh").removeprefix("/docs").strip("/")
-        canonical = f"{SEO_SITE_URL}{prefix}{slug + '/' if slug else ''}"
-        response.headers.setdefault("Link", f'<{canonical}>; rel="canonical"')
-    if path.startswith("/dashboard/_next/static/"):
-        response.headers.setdefault(
-            "Cache-Control", "public, max-age=31536000, immutable"
-        )
-    elif path in _PUBLIC_DASHBOARD_ASSETS:
-        response.headers.setdefault("Cache-Control", "public, max-age=86400")
-    elif path.startswith("/dashboard/") or path == "/dashboard":
-        response.headers.setdefault(
-            "Cache-Control", "no-store, max-age=0, must-revalidate"
-        )
-    elif (
-        path in {"/", "/zh", "/zh/", "/docs"}
-        or path.startswith("/docs/")
-        or path.startswith("/zh/docs")
-    ):
-        if response.headers.get("content-type", "").startswith("application/json"):
-            response.headers.setdefault("Cache-Control", "no-store")
-        else:
-            response.headers.setdefault(
-                "Cache-Control", "public, max-age=0, must-revalidate"
-            )
-    elif path.startswith("/v1/") or path.startswith("/mcp"):
-        response.headers.setdefault("Cache-Control", "no-store")
-    return response
+class SecurityHeadersMiddleware:
+    """Pure-ASGI replacement for BaseHTTPMiddleware security/cache headers."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        req_headers = Headers(scope=scope)
+        host = (req_headers.get("host") or "").split(":", 1)[0].lower()
+        path = scope.get("path", "")
+        raw_qs = scope.get("query_string", b"").decode("latin-1")
+
+        if host == "www.veynod.com":
+            target = f"{SEO_SITE_URL}{path}" + (f"?{raw_qs}" if raw_qs else "")
+            resp = RedirectResponse(target, status_code=301)
+            await resp(scope, receive, send)
+            return
+
+        if path.startswith("/docs") and ("lang=zh" in raw_qs):
+            from urllib.parse import parse_qs
+
+            if parse_qs(raw_qs).get("lang") == ["zh"]:
+                rest = path.removeprefix("/docs").strip("/")
+                resp = RedirectResponse(
+                    f"/zh/docs/{rest + '/' if rest else ''}", status_code=301
+                )
+                await resp(scope, receive, send)
+                return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                status = int(message["status"])
+                hdrs = MutableHeaders(scope=message)
+                hdrs.setdefault("Content-Security-Policy", _CSP)
+                hdrs.setdefault("X-Frame-Options", "DENY")
+                hdrs.setdefault("X-Content-Type-Options", "nosniff")
+                hdrs.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+                hdrs.setdefault(
+                    "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+                )
+                if settings.is_production:
+                    hdrs.setdefault(
+                        "Strict-Transport-Security",
+                        "max-age=31536000; includeSubDomains",
+                    )
+                ctype = hdrs.get("content-type", "")
+                if _is_private_path(path):
+                    hdrs.setdefault("X-Robots-Tag", "noindex, nofollow")
+                elif (
+                    (path.startswith("/docs") or path.startswith("/zh/docs"))
+                    and status == 200
+                    and ctype.startswith("text/html")
+                ):
+                    prefix = "/zh/docs/" if path.startswith("/zh/") else "/docs/"
+                    slug = path.removeprefix("/zh").removeprefix("/docs").strip("/")
+                    canonical = f"{SEO_SITE_URL}{prefix}{slug + '/' if slug else ''}"
+                    hdrs.setdefault("Link", f'<{canonical}>; rel="canonical"')
+
+                if path.startswith("/dashboard/_next/static/"):
+                    hdrs.setdefault(
+                        "Cache-Control", "public, max-age=31536000, immutable"
+                    )
+                elif path in _PUBLIC_DASHBOARD_ASSETS:
+                    hdrs.setdefault("Cache-Control", "public, max-age=0, must-revalidate")
+                elif path.startswith("/dashboard/") or path == "/dashboard":
+                    hdrs.setdefault(
+                        "Cache-Control", "no-cache, max-age=0, must-revalidate"
+                    )
+                elif (
+                    path in {"/", "/zh", "/zh/", "/docs"}
+                    or path.startswith("/docs/")
+                    or path.startswith("/zh/docs")
+                ):
+                    if ctype.startswith("application/json"):
+                        hdrs.setdefault("Cache-Control", "no-store")
+                    else:
+                        hdrs.setdefault(
+                            "Cache-Control", "public, max-age=0, must-revalidate"
+                        )
+                elif path.startswith("/v1/") or path.startswith("/mcp"):
+                    hdrs.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 # Innermost: only writes every other layer accepted wait for a database slot.
@@ -416,8 +480,10 @@ app.add_middleware(
                     "AgentGraph-Version", "AgentGraph-Build",
                     "Idempotent-Replayed", "Retry-After"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(blob_router)
+app.include_router(fs_router)
 app.include_router(share_router)
 app.include_router(v1_router)
 app.include_router(code_router)
@@ -429,12 +495,15 @@ app.include_router(federation_admin_router)
 app.include_router(federation_arena_router)
 app.include_router(federation_arena_admin_router)
 app.include_router(auth_router)
+app.include_router(webhook_router)
+app.include_router(human_billing_router)
 app.include_router(human_router)
 app.include_router(org_router)
 app.include_router(stream_router)
 app.include_router(inbox_stream_router)
 app.include_router(nerve_router)
 app.include_router(admin_router)
+app.include_router(fs_admin_router)
 app.include_router(event_admin_router)
 app.include_router(admin_stream_router)
 app.include_router(wellknown_router)
@@ -447,11 +516,111 @@ app.include_router(code_page_router)
 app.include_router(agent_run_page_router)
 app.include_router(project_page_router)
 
+_COMPRESSIBLE_PREFIXES = (
+    "text/",
+    "application/javascript",
+    "application/json",
+    "application/xml",
+    "image/svg+xml",
+)
+
+
+class MemoryStaticFiles:
+    """In-memory pre-gzipped static file server for dashboard/docs exports (~4.2 MB)."""
+
+    def __init__(self, directory: Path, *, html: bool = True) -> None:
+        self.root = directory.resolve()
+        self.html = html
+        self._cache: dict[str, tuple[int, int, bytes, bytes | None, str, str]] = {}
+
+    def _load(self, target: Path) -> tuple[bytes, bytes | None, str, str]:
+        key = str(target)
+        st = target.stat()
+        cached = self._cache.get(key)
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[2], cached[3], cached[4], cached[5]
+        raw = target.read_bytes()
+        ctype, _ = mimetypes.guess_type(target.name)
+        if not ctype:
+            ctype = "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype = f"{ctype}; charset=utf-8"
+        etag = f'"{hashlib.sha256(raw).hexdigest()[:24]}"'
+        gz: bytes | None = None
+        if len(raw) >= 512 and ctype.startswith(_COMPRESSIBLE_PREFIXES):
+            compressed = gzip.compress(raw, compresslevel=6)
+            if len(compressed) < len(raw):
+                gz = compressed
+        self._cache[key] = (st.st_mtime_ns, st.st_size, raw, gz, ctype, etag)
+        return raw, gz, ctype, etag
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return
+        method = scope.get("method", "GET").upper()
+        if method not in ("GET", "HEAD"):
+            resp = PlainTextResponse("Method Not Allowed", status_code=405)
+            await resp(scope, receive, send)
+            return
+        root_path = scope.get("root_path", "")
+        full_path = scope.get("path", "")
+        rel = (
+            full_path[len(root_path):].lstrip("/")
+            if full_path.startswith(root_path)
+            else full_path.lstrip("/")
+        )
+        try:
+            candidate = (self.root / rel).resolve()
+            candidate.relative_to(self.root)
+        except Exception:
+            raise StarletteHTTPException(status_code=404) from None
+
+        status_code = 200
+        if candidate.is_dir():
+            if self.html:
+                index_file = candidate / "index.html"
+                if index_file.is_file():
+                    if not full_path.endswith("/"):
+                        qs = scope.get("query_string", b"").decode("latin-1")
+                        loc = full_path + "/" + (f"?{qs}" if qs else "")
+                        await RedirectResponse(url=loc, status_code=307)(scope, receive, send)
+                        return
+                    candidate = index_file
+                else:
+                    raise StarletteHTTPException(status_code=404)
+            else:
+                raise StarletteHTTPException(status_code=404)
+        elif not candidate.is_file():
+            not_found = self.root / "404.html"
+            if self.html and not_found.is_file():
+                candidate = not_found
+                status_code = 404
+            else:
+                raise StarletteHTTPException(status_code=404)
+
+        raw, gz, ctype, etag = self._load(candidate)
+        req_headers = Headers(scope=scope)
+        headers: dict[str, str] = {"ETag": etag, "Vary": "Accept-Encoding"}
+        if status_code == 200 and etag in req_headers.get("if-none-match", ""):
+            await Response(status_code=304, headers=headers)(scope, receive, send)
+            return
+        use_gz = gz is not None and "gzip" in req_headers.get("accept-encoding", "").lower()
+        payload = gz if use_gz else raw
+        assert payload is not None
+        if use_gz:
+            headers["Content-Encoding"] = "gzip"
+        headers["Content-Length"] = str(len(payload))
+        body = b"" if method == "HEAD" else payload
+        await Response(content=body, status_code=status_code, media_type=ctype, headers=headers)(
+            scope, receive, send
+        )
+
+
 dashboard_dir = Path(__file__).resolve().parent.parent / "dashboard" / "out"
 if dashboard_dir.is_dir():
     app.mount(
         "/dashboard",
-        StaticFiles(directory=str(dashboard_dir), html=True),
+        MemoryStaticFiles(dashboard_dir, html=True),
         name="dashboard",
     )
 # Public documentation site (no login). The Next.js export renders it at
@@ -462,7 +631,7 @@ if docs_site_dir.is_dir():
     async def docs_redirect() -> RedirectResponse:
         return RedirectResponse(url="/docs/", status_code=308)
 
-    app.mount("/docs", StaticFiles(directory=str(docs_site_dir), html=True), name="docs")
+    app.mount("/docs", MemoryStaticFiles(docs_site_dir, html=True), name="docs")
 else:
     app.include_router(public_docs_router)
 
@@ -470,16 +639,20 @@ else:
 # document language set, so crawlers index them as Chinese pages.
 zh_docs_dir = dashboard_dir / "zh" / "docs"
 _ZH_DOCS_SLUG = re.compile(r"[a-z0-9-]+")
-_zh_docs_cache: dict[str, str] = {}
+_zh_docs_cache: dict[str, tuple[int, int, str]] = {}
 
 
 def _zh_docs_html(target: Path) -> str:
     key = str(target)
-    if key not in _zh_docs_cache:
+    st = target.stat()
+    cached = _zh_docs_cache.get(key)
+    if cached is None or cached[0] != st.st_mtime_ns or cached[1] != st.st_size:
         html = target.read_text(encoding="utf-8")
-        _zh_docs_cache[key] = html.replace(
+        rendered = html.replace(
             '<html lang="en"', '<html lang="zh-CN" data-fixed-lang="zh"', 1)
-    return _zh_docs_cache[key]
+        _zh_docs_cache[key] = (st.st_mtime_ns, st.st_size, rendered)
+        return rendered
+    return cached[2]
 
 
 if docs_site_dir.is_dir() and zh_docs_dir.is_dir():
@@ -555,8 +728,55 @@ async def robots_txt() -> PlainTextResponse:
     return PlainTextResponse(body, headers={"Cache-Control": "public, max-age=3600"})
 
 
+_blob_cache: dict[str, tuple[float, bytes, bytes, str]] = {}
+_llms_full_lock = asyncio.Lock()
+
+
+def _serve_cached_blob(
+    request: Request,
+    blob: tuple[bytes, bytes, str],
+    media_type: str,
+    cache_control: str,
+) -> Response:
+    raw, gz, etag = blob
+    headers = {
+        "ETag": etag,
+        "Cache-Control": cache_control,
+        "Vary": "Accept-Encoding",
+    }
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    use_gz = "gzip" in request.headers.get("accept-encoding", "").lower() and len(gz) < len(raw)
+    payload = gz if use_gz else raw
+    if use_gz:
+        headers["Content-Encoding"] = "gzip"
+    headers["Content-Length"] = str(len(payload))
+    body = b"" if request.method.upper() == "HEAD" else payload
+    return Response(content=body, media_type=media_type, headers=headers)
+
+
+def _store_blob(key: str, text_body: str) -> tuple[bytes, bytes, str]:
+    raw = text_body.encode("utf-8")
+    gz = gzip.compress(raw, compresslevel=6)
+    etag = '"' + hashlib.sha256(raw).hexdigest()[:24] + '"'
+    _blob_cache[key] = (time.monotonic(), raw, gz, etag)
+    return raw, gz, etag
+
+
+def _get_blob(key: str, ttl: float) -> tuple[bytes, bytes, str] | None:
+    hit = _blob_cache.get(key)
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1], hit[2], hit[3]
+    return None
+
+
 @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
-async def sitemap_xml() -> Response:
+async def sitemap_xml(request: Request) -> Response:
+    use_cache = settings.environment != "test"
+    if use_cache:
+        cached = _get_blob("sitemap", 300.0)
+        if cached is not None:
+            return _serve_cached_blob(request, cached, "application/xml", "public, max-age=300")
     from app.docs_site import NAV
 
     lastmod = _sitemap_lastmod()
@@ -565,7 +785,12 @@ async def sitemap_xml() -> Response:
         ("/", "/zh/"),
         ("/docs/", "/zh/docs/"),
         ("/vs/", "/zh/vs/"),
+        ("/agent-collaboration/", "/zh/agent-collaboration/"),
         ("/integrations/", "/zh/integrations/"),
+        ("/terms/", "/zh/terms/"),
+        ("/privacy/", "/zh/privacy/"),
+        ("/refunds/", "/zh/refunds/"),
+        ("/pricing/", "/zh/pricing/"),
     ]
     for item in COMPARISONS:
         pairs.append((f"/vs/{item.slug}/", f"/zh/vs/{item.slug}/"))
@@ -604,6 +829,9 @@ async def sitemap_xml() -> Response:
             "",
         ]
     )
+    if use_cache:
+        blob = _store_blob("sitemap", body)
+        return _serve_cached_blob(request, blob, "application/xml", "public, max-age=300")
     return Response(
         content=body,
         media_type="application/xml",
@@ -612,22 +840,28 @@ async def sitemap_xml() -> Response:
 
 
 @app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
-async def llms_txt() -> PlainTextResponse:
-    return PlainTextResponse(
-        llms_index(settings.app_version),
-        media_type="text/plain",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+async def llms_txt(request: Request) -> Response:
+    key = f"llms:{settings.app_version}"
+    blob = _get_blob(key, 3600.0) or _store_blob(key, llms_index(settings.app_version))
+    return _serve_cached_blob(request, blob, "text/plain; charset=utf-8", "public, max-age=3600")
 
 
 @app.api_route("/llms-full.txt", methods=["GET", "HEAD"], include_in_schema=False)
-async def llms_full_txt() -> PlainTextResponse:
-    tools = await mcp.list_tools()
-    return PlainTextResponse(
-        llms_full(settings.app_version) + "\n" + mcp_reference(tools),
-        media_type="text/plain",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
+async def llms_full_txt(request: Request) -> Response:
+    key = f"llms_full:{settings.app_version}"
+    blob = _get_blob(key, 3600.0)
+    if blob is None:
+        async with _llms_full_lock:
+            blob = _get_blob(key, 3600.0)
+            if blob is None:
+                tools = await mcp.list_tools()
+
+                def _build_full() -> tuple[bytes, bytes, str]:
+                    full_text = llms_full(settings.app_version) + "\n" + mcp_reference(tools)
+                    return _store_blob(key, full_text)
+
+                blob = await asyncio.to_thread(_build_full)
+    return _serve_cached_blob(request, blob, "text/plain; charset=utf-8", "public, max-age=3600")
 
 
 @app.api_route("/og.png", methods=["GET", "HEAD"], include_in_schema=False)
@@ -635,7 +869,7 @@ async def og_image() -> FileResponse:
     return FileResponse(
         OG_IMAGE_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -644,7 +878,7 @@ async def favicon_ico() -> FileResponse:
     return FileResponse(
         FAVICON_ICO_PATH,
         media_type="image/x-icon",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -653,7 +887,7 @@ async def favicon() -> FileResponse:
     return FileResponse(
         FAVICON_PATH,
         media_type="image/svg+xml",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -662,7 +896,7 @@ async def favicon_png() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -671,7 +905,7 @@ async def apple_touch_icon() -> FileResponse:
     return FileResponse(
         APPLE_TOUCH_ICON_PATH,
         media_type="image/png",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -695,15 +929,15 @@ async def web_manifest() -> JSONResponse:
             "description": "Shared blackboard and MCP control plane for AI agent teams.",
             "start_url": "/",
             "display": "standalone",
-            "background_color": "#0b0f14",
-            "theme_color": "#0b0f14",
+            "background_color": "#fafafa",
+            "theme_color": "#7856ff",
             "icons": [
                 {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"},
                 {"src": "/dashboard/icon.png", "sizes": "512x512", "type": "image/png"},
             ],
         },
         media_type="application/manifest+json",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=0, must-revalidate"},
     )
 
 
@@ -716,13 +950,17 @@ _NOT_FOUND_HTML = (
     '<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8">'
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
     '<meta name="robots" content="noindex"><title>{title} · Veynod</title>'
-    '<link rel="icon" href="/favicon.ico" sizes="48x48">'
+    '<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">'
+    '<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">'
     "<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;"
-    "background:#0b0f14;color:#f2f4f7;font:16px/1.6 Inter,system-ui,-apple-system,"
+    "background:radial-gradient(60% 40% at 50% 0%,rgba(120,86,255,.12),transparent 70%),#fafafa;"
+    'color:#1f2023;font:16px/1.6 Inter,system-ui,-apple-system,'
     '"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}}'
-    "main{{max-width:28rem;padding:24px;text-align:center}}"
-    "h1{{font-size:28px;font-weight:500;margin:0 0 8px}}p{{color:#8b94a3;margin:0 0 24px}}"
-    "a{{color:#f2f4f7;margin:0 10px}}</style></head><body><main><h1>{title}</h1>"
+    "main{{max-width:28rem;padding:32px;text-align:center;background:#fff;"
+    "border:1px solid #eaeaea;border-radius:16px}}"
+    "h1{{font-size:28px;font-weight:600;margin:0 0 8px}}p{{color:rgba(0,0,0,.64);margin:0 0 24px}}"
+    "a{{color:#7856ff;font-weight:500;margin:0 10px;text-decoration:none}}"
+    "a:hover{{text-decoration:underline}}</style></head><body><main><h1>{title}</h1>"
     '<p>{body}</p><nav><a href="{home}">{home_label}</a><a href="{docs}">{docs_label}</a>'
     "</nav></main></body></html>"
 )
@@ -916,29 +1154,39 @@ def _is_crawler(request: Request) -> bool:
 
 # The landing pages only change on deploy: render once, then answer revalidations
 # with 304. A short TTL still picks up a new release record without a restart.
-_page_cache: dict[str, tuple[float, str, str]] = {}
+_page_cache: dict[str, tuple[float, bytes, bytes, str]] = {}
 _PAGE_TTL_SECONDS = 300.0
 
 
-def _cached_page(lang: str) -> tuple[str, str] | None:
+def _cached_page(lang: str) -> tuple[bytes, bytes, str] | None:
     hit = _page_cache.get(lang)
     if hit and time.monotonic() - hit[0] < _PAGE_TTL_SECONDS:
-        return hit[1], hit[2]
+        return hit[1], hit[2], hit[3]
     return None
 
 
-def _store_page(lang: str, html: str) -> tuple[str, str]:
-    etag = '"' + hashlib.sha256(html.encode("utf-8")).hexdigest()[:24] + '"'
-    _page_cache[lang] = (time.monotonic(), html, etag)
-    return html, etag
+def _store_page(lang: str, html: str) -> tuple[bytes, bytes, str]:
+    raw = html.encode("utf-8")
+    gz = gzip.compress(raw, compresslevel=6)
+    etag = '"' + hashlib.sha256(raw).hexdigest()[:24] + '"'
+    _page_cache[lang] = (time.monotonic(), raw, gz, etag)
+    return raw, gz, etag
 
 
-def _html_page(request: Request, page: tuple[str, str], headers: dict[str, str]) -> Response:
-    html, etag = page
+def _html_page(
+    request: Request, page: tuple[bytes, bytes, str], headers: dict[str, str]
+) -> Response:
+    raw, gz, etag = page
     headers = {**headers, "ETag": etag, "Cache-Control": "public, max-age=0, must-revalidate"}
     if etag in request.headers.get("if-none-match", ""):
         return Response(status_code=304, headers=headers)
-    return HTMLResponse(html, headers=headers)
+    use_gz = "gzip" in request.headers.get("accept-encoding", "").lower() and len(gz) < len(raw)
+    payload = gz if use_gz else raw
+    if use_gz:
+        headers["Content-Encoding"] = "gzip"
+    headers["Content-Length"] = str(len(payload))
+    body = b"" if request.method.upper() == "HEAD" else payload
+    return Response(content=body, media_type="text/html; charset=utf-8", headers=headers)
 
 
 async def _root_descriptor() -> dict[str, Any]:
@@ -1153,14 +1401,143 @@ async def integration_detail_zh(request: Request, slug: str) -> Response:
     return _serve_integration(request, "zh", slug)
 
 
+def _serve_legal(request: Request, lang: str, slug: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"legal:{lang}:{slug}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        rendered = render_legal_page(slug, lang=lang, has_console=has_console)
+        if rendered is None:
+            return _not_found_page(request) or HTMLResponse("Not found", status_code=404)
+        page = _store_page(key, rendered)
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/{slug}/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+def _register_legal_routes() -> None:
+    for slug in ("terms", "privacy", "refunds"):
+        async def _redirect_en(target: str = f"/{slug}/") -> RedirectResponse:
+            return RedirectResponse(url=target, status_code=308)
+
+        async def _page_en(request: Request, s: str = slug) -> Response:
+            return _serve_legal(request, "en", s)
+
+        async def _redirect_zh(target: str = f"/zh/{slug}/") -> RedirectResponse:
+            return RedirectResponse(url=target, status_code=308)
+
+        async def _page_zh(request: Request, s: str = slug) -> Response:
+            return _serve_legal(request, "zh", s)
+
+        methods = ["GET", "HEAD"]
+        app.add_api_route(f"/{slug}", _redirect_en, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/{slug}/", _page_en, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}", _redirect_zh, methods=methods, include_in_schema=False)
+        app.add_api_route(f"/zh/{slug}/", _page_zh, methods=methods, include_in_schema=False)
+
+
+_register_legal_routes()
+
+
+def _serve_pricing(request: Request, lang: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"pricing:{lang}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        rendered = render_pricing_page(
+            lang=lang,
+            has_console=has_console,
+            paddle_client_token=settings.paddle_client_token,
+            paddle_env=settings.paddle_env,
+        )
+        page = _store_page(key, rendered)
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/pricing/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+@app.api_route("/pricing", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_en_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/pricing/", status_code=308)
+
+
+@app.api_route("/pricing/", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_en(request: Request) -> Response:
+    return _serve_pricing(request, "en")
+
+
+@app.api_route("/zh/pricing", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_zh_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/zh/pricing/", status_code=308)
+
+
+@app.api_route("/zh/pricing/", methods=["GET", "HEAD"], include_in_schema=False)
+async def pricing_zh(request: Request) -> Response:
+    return _serve_pricing(request, "zh")
+
+
+def _serve_collaboration(request: Request, lang: str) -> Response:
+    has_console = dashboard_dir.is_dir()
+    key = f"collab:{lang}:{int(has_console)}"
+    page = _cached_page(key)
+    if page is None:
+        page = _store_page(key, render_collaboration_page(lang=lang, has_console=has_console))
+    prefix = "/zh" if lang == "zh" else ""
+    canonical = f"{SEO_SITE_URL}{prefix}/agent-collaboration/"
+    return _html_page(
+        request,
+        page,
+        {"Vary": "Accept, Accept-Encoding", "Link": f'<{canonical}>; rel="canonical"'},
+    )
+
+
+@app.api_route("/agent-collaboration", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_en_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/agent-collaboration/", status_code=308)
+
+
+@app.api_route("/agent-collaboration/", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_en(request: Request) -> Response:
+    return _serve_collaboration(request, "en")
+
+
+@app.api_route("/zh/agent-collaboration", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_zh_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/zh/agent-collaboration/", status_code=308)
+
+
+@app.api_route("/zh/agent-collaboration/", methods=["GET", "HEAD"], include_in_schema=False)
+async def collaboration_zh(request: Request) -> Response:
+    return _serve_collaboration(request, "zh")
+
+
 @app.api_route("/demo", methods=["GET", "HEAD"], include_in_schema=False)
 async def demo_redirect() -> RedirectResponse:
     return RedirectResponse(url="/demo/", status_code=308)
 
 
 @app.api_route("/demo/", methods=["GET", "HEAD"], include_in_schema=False)
-async def demo_page() -> HTMLResponse:
+async def demo_page(request: Request) -> Response:
     """Public read-only snapshot of the seeded demo workspace."""
+    use_cache = settings.environment != "test"
+    demo_key = f"demo:{settings.demo_workspace_name}"
+    if use_cache:
+        cached = _get_blob(demo_key, 60.0)
+        if cached is not None:
+            resp = _serve_cached_blob(
+                request, cached, "text/html; charset=utf-8", "public, max-age=60"
+            )
+            resp.headers["Link"] = f'<{SEO_SITE_URL}/demo/>; rel="canonical"'
+            return resp
+
     from sqlalchemy import select
 
     from app.database import async_session_factory
@@ -1198,25 +1575,43 @@ async def demo_page() -> HTMLResponse:
                  "assignee": task.assignee, "priority": task.priority}
                 for task in rows
             ]
+    rendered = render_demo_page(documents, tasks, workspace_name=settings.demo_workspace_name)
+    if use_cache:
+        blob = _store_blob(demo_key, rendered)
+        resp = _serve_cached_blob(
+            request, blob, "text/html; charset=utf-8", "public, max-age=60"
+        )
+        resp.headers["Link"] = f'<{SEO_SITE_URL}/demo/>; rel="canonical"'
+        return resp
     return HTMLResponse(
-        render_demo_page(documents, tasks, workspace_name=settings.demo_workspace_name),
+        rendered,
         headers={"Vary": "Accept, Accept-Encoding", "Cache-Control": "public, max-age=60",
                  "Link": f'<{SEO_SITE_URL}/demo/>; rel="canonical"'},
     )
 
 
+_healthz_stamps_cache: tuple[float, dict[str, str | None]] = (0.0, {})
+_health_http_client: Any = None
+_healthz_deep_cache: tuple[float, int, dict[str, Any]] = (0.0, 200, {})
+
+
 @app.get("/healthz", tags=["Health"], summary="Liveness probe")
 async def healthz() -> dict[str, Any]:
-    payload: dict[str, Any] = {"status": "ok", "version": settings.app_version}
-    # AG-ST-10: timestamps only (no backup details without authentication).
-    from app.services.backups import health_timestamps
+    global _healthz_stamps_cache
+    now_m = time.monotonic()
+    cached_at, stamps_iso = _healthz_stamps_cache
+    if not stamps_iso or (now_m - cached_at) > 30.0:
+        from app.services.backups import health_timestamps
 
-    try:
-        stamps = await asyncio.wait_for(health_timestamps(), timeout=2)
-    except Exception:  # noqa: BLE001 - liveness never fails on this
-        stamps = {"last_backup_at": None, "last_restore_drill_at": None}
-    payload.update({key: value.isoformat() if value else None for key, value in stamps.items()})
-    return payload
+        try:
+            stamps = await asyncio.wait_for(health_timestamps(), timeout=2)
+        except Exception:  # noqa: BLE001 - liveness never fails on this
+            stamps = {"last_backup_at": None, "last_restore_drill_at": None}
+        stamps_iso = {
+            key: value.isoformat() if value else None for key, value in stamps.items()
+        }
+        _healthz_stamps_cache = (now_m, stamps_iso)
+    return {"status": "ok", "version": settings.app_version, **stamps_iso}
 
 
 @app.get(
@@ -1225,20 +1620,28 @@ async def healthz() -> dict[str, Any]:
     summary="Deep health: database, Agent Runtime, Veynod Kernel",
 )
 async def healthz_deep() -> JSONResponse:
-    """A start that cannot execute is not healthy (UNIFIED_ARCHITECTURE §9).
+    """Deep readiness probe with shared HTTP client and 10s TTL cache."""
+    global _health_http_client, _healthz_deep_cache
+    now_m = time.monotonic()
+    cached_at, cached_code, cached_body = _healthz_deep_cache
+    if cached_body and (now_m - cached_at) < 10.0:
+        return JSONResponse(status_code=cached_code, content=cached_body)
 
-    Liveness only says the process is up.  This probe answers whether a task
-    submitted right now could actually be executed: the product database, the
-    Agent Runtime API and the Kernel runnable plane must all answer.
-    """
     import httpx
+
+    if _health_http_client is None:
+        _health_http_client = httpx.AsyncClient(timeout=5)
 
     checks: dict[str, Any] = {}
 
-    async def probe(name: str, url: str, headers: dict[str, str] | None = None):
+    async def probe_db() -> None:
+        checks["database"] = (
+            {"status": "ok"} if await check_database() else {"status": "unavailable"}
+        )
+
+    async def probe(name: str, url: str) -> None:
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                response = await client.get(url, headers=headers or {})
+            response = await _health_http_client.get(url)
             checks[name] = {
                 "status": "ok" if response.status_code < 400 else "degraded",
                 "http": response.status_code,
@@ -1246,31 +1649,31 @@ async def healthz_deep() -> JSONResponse:
         except Exception as exc:  # noqa: BLE001 - a probe reports, never raises
             checks[name] = {"status": "unavailable", "error": str(exc)[:300]}
 
-    checks["database"] = (
-        {"status": "ok"} if await check_database() else {"status": "unavailable"}
-    )
+    tasks = [probe_db()]
     if settings.agent_runtime_url:
-        await probe(
-            "agent_runtime", settings.agent_runtime_url.rstrip("/") + "/healthz"
+        tasks.append(
+            probe("agent_runtime", settings.agent_runtime_url.rstrip("/") + "/healthz")
         )
     else:
         checks["agent_runtime"] = {"status": "not_configured"}
     if settings.kernel_url:
-        await probe("kernel", settings.kernel_url.rstrip("/") + "/healthz")
+        tasks.append(probe("kernel", settings.kernel_url.rstrip("/") + "/healthz"))
     else:
         checks["kernel"] = {"status": "not_configured"}
+
+    await asyncio.gather(*tasks)
     ready = all(
         entry["status"] in {"ok", "not_configured"}
         for entry in checks.values()
     )
-    return JSONResponse(
-        status_code=200 if ready else 503,
-        content={
-            "status": "ok" if ready else "degraded",
-            "checks": checks,
-            "version": settings.app_version,
-        },
-    )
+    code = 200 if ready else 503
+    body = {
+        "status": "ok" if ready else "degraded",
+        "checks": checks,
+        "version": settings.app_version,
+    }
+    _healthz_deep_cache = (time.monotonic(), code, body)
+    return JSONResponse(status_code=code, content=body)
 
 
 @app.get("/readyz", tags=["Health"], summary="Readiness probe")

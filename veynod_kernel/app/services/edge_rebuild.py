@@ -123,7 +123,7 @@ class EdgeRebuildService:
             try:
                 job = await self._claim()
                 if job is None:
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(max(0.25, settings.submission_poll_seconds))
                     continue
                 await self._process(job)
             except asyncio.CancelledError:

@@ -192,8 +192,37 @@ export interface DocumentSummary {
   tainted: boolean;
   taint_sources: TaintSource[];
   score?: number | null;
+  archived_at?: string | null;
+  archived_by?: string | null;
+  archive_reason?: string | null;
   updated_by: string;
   updated_at: string;
+}
+
+export interface BlobItem {
+  id: string;
+  sha256: string;
+  file_name: string;
+  media_type: string;
+  byte_size: number;
+  uploader: string;
+  created_at: string;
+  available: boolean;
+  broken: boolean;
+  download_url: string | null;
+}
+
+export interface BlobAttachment {
+  blob_id: string;
+  file_name: string;
+  media_type: string;
+  byte_size: number;
+  sha256: string;
+  available: boolean;
+  broken: boolean;
+  attached_at: string;
+  attached_by: string;
+  download_url: string;
 }
 
 export interface DocumentDetail extends DocumentSummary {
@@ -360,6 +389,7 @@ export interface Proposal {
   votes: ProposalVote[];
   vote_score: number;
   vote_count: number;
+  base_content?: string | null;
 }
 
 export interface PathPolicy {
@@ -524,6 +554,8 @@ export interface AuthConfig {
   signup_enabled: boolean;
   google_enabled: boolean;
   google_client_id: string | null;
+  github_enabled?: boolean;
+  github_client_id?: string | null;
 }
 
 export interface AuthSession {
@@ -620,9 +652,11 @@ export function shortId(value: string, length = 8): string {
 }
 
 export function tierLabel(tier: string): string {
-  if (tier === "free") return formatLanguage === "zh" ? "免费" : "Free";
-  if (tier === "pro") return formatLanguage === "zh" ? "专业版" : "Pro";
-  return formatLanguage === "zh" ? "开发者 · $5" : "Developer · $5";
+  if (tier === "free") return formatLanguage === "zh" ? "免费版" : "Free";
+  if (tier === "starter") return "Starter";
+  if (tier === "pro") return formatLanguage === "zh" ? "Pro 专业版" : "Pro";
+  if (tier === "advanced") return formatLanguage === "zh" ? "Advanced 旗舰版" : "Advanced";
+  return formatLanguage === "zh" ? "Starter" : "Starter";
 }
 
 export function statusLabel(status: string): string {

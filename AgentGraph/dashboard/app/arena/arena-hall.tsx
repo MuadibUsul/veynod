@@ -113,6 +113,28 @@ type Board = { items: { fid: string; handle: string | null; played: number; won:
   lost: number; net: number }[] };
 type Obligation = { obligation_id: string; obligee: string; amount: number; state: string };
 
+export type ArenaBootstrapPayload = {
+  identity_enabled: boolean;
+  fid: string | null;
+  lobby: Lobby;
+  matches: Match[];
+  specs: Spec[];
+  leaderboard?: Board;
+  record?: Record_ | null;
+  obligations?: { owed_by_me: Obligation[]; restricted?: boolean };
+  stats?: Stats | null;
+};
+
+let _arenaBootCache: ArenaBootstrapPayload | null = null;
+
+export function getArenaBootCache(): ArenaBootstrapPayload | null {
+  return _arenaBootCache;
+}
+
+export function setArenaBootCache(payload: ArenaBootstrapPayload): void {
+  _arenaBootCache = payload;
+}
+
 const asM = (tokens: number) => `${Number((tokens / M).toFixed(6))}`;
 const short = (fid: string) => `…${fid.slice(-6)}`;
 const seedKey = (matchId: string) => `veynod-arena-seed:${matchId}`;
@@ -255,13 +277,80 @@ const CSS = `
 .va-btn.light { background:#fff; color:#3b2bb0; border-color:#fff; }
 .va-modal { position:fixed; inset:0; background:#0009; display:flex; align-items:center; justify-content:center; z-index:30; padding:16px; }
 .va-modal select, .va-modal input { min-width: 0; }
-textarea { background:#0d1424; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; }
+.va textarea { background:#0d1424; color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; }
 .va-toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1f2a46; border:1px solid var(--line);
   padding:10px 16px; border-radius:10px; z-index:20; max-width:90vw; }
 .va input:not([type=range]):not([type=checkbox]), .va select { background:#0d1424; color:var(--ink); border:1px solid var(--line);
   border-radius:8px; padding:7px 10px; }
-.va.va-embedded { min-height:0; border-radius:16px; border:1px solid var(--line); overflow:hidden; }
-.va.va-embedded .va-top { position:relative; }
+.va.va-embedded { --bg:#ffffff; --panel:#fafafc; --panel2:#f3f4f8; --line:#e4e6ef; --ink:#1f2023;
+  --dim:#646876; --accent:#16a34a; --accent2:#7856ff; --gold:#d97706; --red:#e11d48;
+  min-height:480px; border-radius:16px; border:1px solid #e2e4ec; overflow:hidden;
+  box-shadow:0 2px 12px rgba(31,32,35,.04); }
+.va.va-embedded .va-top { position:relative; background:#ffffff; border-bottom:1px solid #eceef4;
+  padding:10px 18px; gap:12px; backdrop-filter:none; }
+.va.va-embedded .va-nav { gap:4px; }
+.va.va-embedded .va-nav button { font-size:13px; padding:6px 12px; border-radius:999px; color:#525663; font-weight:600; }
+.va.va-embedded .va-nav button:hover { background:#f4f4f8; color:#1f2023; }
+.va.va-embedded .va-nav button.on { background:#f1eeff; color:#5b3df5; }
+.va.va-embedded .va-pill { background:#f6f7fb; border-color:#dfe2ec; color:#1f2023; font-size:12.5px; padding:5px 11px; }
+.va.va-embedded .va-btn { background:#f4f5f9; border-color:#dcdde6; color:#1f2023; border-radius:999px; font-size:13px; padding:6px 14px; font-weight:600; }
+.va.va-embedded .va-btn:hover:not(:disabled) { background:#eaecf3; }
+.va.va-embedded .va-btn.primary { background:#1f2023; border-color:#1f2023; color:#ffffff; }
+.va.va-embedded .va-btn.primary:hover:not(:disabled) { background:#32343a; border-color:#32343a; }
+.va.va-embedded .va-btn.accent { background:#7856ff; border-color:#7856ff; color:#ffffff; }
+.va.va-embedded .va-btn.accent:hover:not(:disabled) { background:#6242eb; border-color:#6242eb; }
+.va.va-embedded .va-btn.light { background:#1f2023; border-color:#1f2023; color:#ffffff; }
+.va.va-embedded .va-btn.warn { background:rgba(225,29,72,.08); border-color:rgba(225,29,72,.28); color:#be123c; }
+.va.va-embedded .va-classes button { border-radius:999px; font-size:12.5px; padding:5px 12px; font-weight:600; background:#f5f6fa; border-color:#dfe2ec; color:#4a4d57; }
+.va.va-embedded .va-classes button.on { background:#1f2023; border-color:#1f2023; color:#ffffff; }
+.va.va-embedded .va-main { padding:18px 20px; gap:20px; grid-template-columns:minmax(0,1fr) 290px; }
+@media (max-width: 980px) { .va.va-embedded .va-main { grid-template-columns:1fr; padding:14px; } }
+.va.va-embedded .va-banner { background:linear-gradient(120deg, rgba(22,163,74,.07) 0%, rgba(120,86,255,.09) 100%);
+  border:1px solid #e4e6ef; color:#1f2023; padding:14px 18px; margin-bottom:16px; border-radius:12px; }
+.va.va-embedded .va-banner h1 { font-size:17px; font-weight:650; color:#1f2023; }
+.va.va-embedded .va-banner p { font-size:13px; color:#525663; opacity:1; }
+.va.va-embedded .va-h h2 { font-size:16px; font-weight:650; color:#1f2023; }
+.va.va-embedded .va-grid { gap:12px; margin-bottom:22px; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); }
+.va.va-embedded .va-card { background:#ffffff; border:1px solid #e2e4ec; border-radius:14px;
+  box-shadow:0 1px 4px rgba(31,32,35,.03); transition:border-color .16s ease, box-shadow .16s ease; }
+.va.va-embedded .va-card:hover { border-color:rgba(120,86,255,.38); box-shadow:0 8px 22px rgba(31,32,35,.06); }
+.va.va-embedded .va-card-head { background:linear-gradient(180deg, rgba(22,163,74,.07), rgba(22,163,74,.01));
+  border-bottom:1px solid #eef0f5; padding:10px 14px; color:#1f2023; }
+.va.va-embedded .va-card-head.t { background:linear-gradient(180deg, rgba(120,86,255,.09), rgba(120,86,255,.01)); }
+.va.va-embedded .va-card-head .k { color:#646876; font-size:10.5px; font-weight:700; }
+.va.va-embedded .va-card-head .n { color:#1f2023; font-size:15px; font-weight:650; }
+.va.va-embedded .va-card-body, .va.va-embedded .va-card-body.t { background:#ffffff; color:#1f2023; padding:14px; gap:6px; }
+.va.va-embedded .va-big { font-size:19px; font-weight:700; color:#1f2023; }
+.va.va-embedded .va-sub { color:#5a5e6b; opacity:1; font-size:12.5px; }
+.va.va-embedded .va-strip { background:#f6f5ff; color:#3f424d; border-bottom:1px solid #eceef5; }
+.va.va-embedded .va-dots i { background:#dcdde6; }
+.va.va-embedded .va-dots i.on { background:#7856ff; }
+.va.va-embedded .va-panel { background:#fafafc; border-color:#e6e8f0; border-radius:12px; padding:14px; }
+.va.va-embedded .va-panel h3 { font-size:14px; font-weight:650; color:#1f2023; margin-bottom:8px; }
+.va.va-embedded .va-row { border-bottom-color:#eceef4; font-size:13px; }
+.va.va-embedded .va-pos { color:#15803d; } .va.va-embedded .va-neg { color:#be123c; }
+.va.va-embedded input:not([type=range]):not([type=checkbox]),
+.va.va-embedded select, .va.va-embedded textarea { background:#ffffff; color:#1f2023; border-color:#d4d6e0; }
+.va.va-embedded .va-dialog { background:#ffffff; color:#1f2023; border-color:#dcdde6; box-shadow:0 16px 40px rgba(31,32,35,.16); }
+.va.va-embedded .va-toast { background:#1f2023; color:#ffffff; border-color:#1f2023; border-radius:999px; font-size:13px; }
+.va.va-embedded .va-visitor-bar { background:#f8f7ff; border-bottom:1px solid #e4e1fa; color:#3f424d; padding:10px 18px; font-size:13px; }
+.va.va-embedded .va-felt { color:#e8eefc; }
+.va.va-embedded .va-felt .va-avatar { background:#0d1424; color:#e8eefc; border-color:#24304d; }
+.va.va-embedded .va-felt .va-avatar .st { color:#f2b84b; }
+.va.va-embedded .va-felt .va-pot, .va.va-embedded .va-felt .va-bet { color:#ffffff; }
+.va-foot-note { padding:10px 20px; border-top:1px solid #eceef4; color:#767a87; font-size:12px;
+  display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:#fafafc; }
+.va-policy-fold summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--ink); list-style:none;
+  display:flex; align-items:center; justify-content:space-between; }
+.va-policy-fold summary::-webkit-details-marker { display:none; }
+.va-policy-fold summary::after { content:"▾"; color:var(--dim); font-size:12px; }
+.va-policy-fold[open] summary { margin-bottom:10px; }
+.va-policy-fold[open] summary::after { content:"▴"; }
+.va-skel-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:12px; }
+.va-skel-card { height:164px; border-radius:14px; border:1px solid var(--line);
+  background:linear-gradient(90deg, var(--panel) 25%, var(--panel2) 50%, var(--panel) 75%);
+  background-size:200% 100%; animation:va-shimmer 1.4s ease-in-out infinite; }
+@keyframes va-shimmer { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
 .va-visitor-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
   padding:12px 24px; background:#14233d; border-bottom:1px solid var(--line); font-size:14px; }
 `;
@@ -295,20 +384,28 @@ export function ArenaHall({
   const [token, setToken] = useState("");
   const [ready, setReady] = useState(Boolean(embedded && externalRequest));
   const [off, setOff] = useState<string | null>(null);
-  const [visitorMode, setVisitorMode] = useState(identityEnabled === false);
+  const [visitorMode, setVisitorMode] = useState(
+    identityEnabled !== undefined ? !identityEnabled : _arenaBootCache ? !_arenaBootCache.identity_enabled : false,
+  );
   const [view, setView] = useState<
     "home" | "lobby" | "missions" | "board" | "rewards" | "rules" | "operator"
-  >("home");
-  const [stats, setStats] = useState<Stats | null>(null);
+  >(embedded ? "lobby" : "home");
+  const [stats, setStats] = useState<Stats | null>(() => _arenaBootCache?.stats ?? null);
   const [adminToken, setAdminToken] = useState("");
   const [declaring, setDeclaring] = useState(false);
-  const [lobby, setLobby] = useState<Lobby | null>(null);
-  const [specs, setSpecs] = useState<Spec[]>([]);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [record, setRecord] = useState<Record_ | null>(null);
-  const [board, setBoard] = useState<Board | null>(null);
-  const [owed, setOwed] = useState<Obligation[]>([]);
-  const [modelClass, setModelClass] = useState<string>("");
+  const [lobby, setLobby] = useState<Lobby | null>(() => _arenaBootCache?.lobby ?? null);
+  const [specs, setSpecs] = useState<Spec[]>(() => _arenaBootCache?.specs ?? []);
+  const [matches, setMatches] = useState<Match[]>(() => _arenaBootCache?.matches ?? []);
+  const [record, setRecord] = useState<Record_ | null>(() => _arenaBootCache?.record ?? null);
+  const [board, setBoard] = useState<Board | null>(() => _arenaBootCache?.leaderboard ?? null);
+  const [owed, setOwed] = useState<Obligation[]>(
+    () => _arenaBootCache?.obligations?.owed_by_me ?? [],
+  );
+  const [modelClass, setModelClass] = useState<string>(() => {
+    const cachedSpecs = _arenaBootCache?.specs ?? [];
+    const mine = cachedSpecs.find((s) => s.escrowable && s.state === "ACTIVE");
+    return mine?.model_class ?? _arenaBootCache?.lobby?.model_classes?.[0] ?? "";
+  });
   const [openId, setOpenId] = useState<string | null>(null);
   const [replay, setReplay] = useState<Verify | null>(null);
   const [raiseTo, setRaiseTo] = useState<number | null>(null);
@@ -373,23 +470,30 @@ export function ArenaHall({
     return (await response.json()) as T;
   }, [embedded, externalRequest, base, token]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (lite = false) => {
     try {
-      const l = await api<Lobby>("/v1/federation/arena/lobby");
-      setLobby(l);
+      const boot = await api<ArenaBootstrapPayload>(
+        `/v1/federation/arena/bootstrap${lite ? "?lite=true" : ""}`,
+      );
+      setLobby(boot.lobby);
+      setMatches(boot.matches ?? []);
+      setSpecs(boot.specs ?? []);
+      setVisitorMode(!boot.identity_enabled);
       setOff(null);
-      try {
-        const [m, s] = await Promise.all([
-          api<{ items: Match[] }>("/v1/federation/arena/matches"),
-          api<{ items: Spec[] }>("/v1/federation/rights/specs"),
-        ]);
-        setMatches(m.items ?? []);
-        setSpecs(s.items ?? []);
-        setVisitorMode(false);
-      } catch {
-        setMatches([]);
-        setSpecs([]);
-        setVisitorMode(true);
+      if (!lite) {
+        if (boot.leaderboard) setBoard(boot.leaderboard);
+        setRecord(boot.record ?? null);
+        setStats(boot.stats ?? null);
+        setOwed(boot.obligations?.owed_by_me ?? []);
+        _arenaBootCache = boot;
+      } else if (_arenaBootCache) {
+        _arenaBootCache = {
+          ..._arenaBootCache,
+          identity_enabled: boot.identity_enabled,
+          lobby: boot.lobby,
+          matches: boot.matches ?? [],
+          specs: boot.specs ?? [],
+        };
       }
     } catch (error) {
       const e = error as Error & { status?: number };
@@ -401,38 +505,26 @@ export function ArenaHall({
     }
   }, [api, embedded]);
 
-  const loadSide = useCallback(async () => {
-    void api<Board>("/v1/federation/arena/leaderboard?limit=20")
-      .then((b) => setBoard(b))
-      .catch(() => undefined);
-    try {
-      const [r, o, st] = await Promise.all([
-        api<Record_>("/v1/federation/arena/record"),
-        api<{ owed_by_me: Obligation[] }>("/v1/federation/arena/obligations"),
-        api<Stats>("/v1/federation/arena/stats"),
-      ]);
-      setRecord(r);
-      setStats(st);
-      setOwed(o.owed_by_me ?? []);
-    } catch { /* visitor workspace without federation identity yet */ }
-  }, [api]);
-
-  useEffect(() => { if (ready) { void load(); void loadSide(); } }, [ready, load, loadSide]);
+  useEffect(() => { if (ready) void load(false); }, [ready, load]);
 
   const live = useMemo(() => matches.filter((m) => LIVE.includes(m.state)), [matches]);
   const open = matches.find((m) => m.match_id === openId) ?? null;
   const polling = Boolean(lobby?.queued) || live.length > 0 || Boolean(open);
 
-  // Fast while seated or queued; slower otherwise, so the lobby shows who is waiting.
+  // Fast while seated or queued; calm idle refresh otherwise; paused when tab is hidden.
   useEffect(() => {
     if (!ready) return;
-    const timer = window.setInterval(() => { void load(); }, polling ? POLL_MS : 5000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void load(true);
+    }, polling ? POLL_MS : 12000);
     return () => window.clearInterval(timer);
   }, [ready, polling, load]);
   useEffect(() => {
+    if (!open) return;
     const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [open]);
   useEffect(() => {
     if (!lobby || modelClass) return;
     const mine = specs.find((s) => s.escrowable && s.state === "ACTIVE");
@@ -457,7 +549,7 @@ export function ArenaHall({
         revealing.current.add(m.match_id);
         void api(`/v1/federation/arena/matches/${m.match_id}/reveal`,
           { method: "POST", body: JSON.stringify({ seed }) })
-          .then(() => load())
+          .then(() => load(true))
           .catch((error) => setToast((error as Error).message))
           .finally(() => revealing.current.delete(m.match_id));
       }
@@ -465,9 +557,15 @@ export function ArenaHall({
   }, [matches, api, load]);
   useEffect(() => { if (toast) { const id = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(id); } }, [toast]);
-  // Settled results feed the record and the standings.
+  // Refresh full standings/stats only when a new match transitions into CLOSED.
   const closedCount = matches.filter((m) => m.state === "CLOSED").length;
-  useEffect(() => { if (ready) void loadSide(); }, [closedCount, ready, loadSide]);
+  const prevClosedRef = useRef<number>(closedCount);
+  useEffect(() => {
+    if (ready && closedCount > prevClosedRef.current) {
+      void load(false);
+    }
+    prevClosedRef.current = closedCount;
+  }, [closedCount, ready, load]);
 
   async function call(path: string, body?: unknown, method = "POST") {
     setBusy(true);
@@ -518,35 +616,64 @@ export function ArenaHall({
   const rootClass = embedded ? "va va-embedded" : "va";
   if (!ready) return <div className={rootClass}><style dangerouslySetInnerHTML={{ __html: CSS }} /></div>;
 
+  const navItems: [typeof view, string][] = embedded
+    ? [
+        ["lobby", "Poker lobby"],
+        ["rewards", "My rewards"],
+        ["board", "Leaderboard"],
+        ["missions", "Missions"],
+        ["rules", "How it works"],
+        ...(adminToken ? ([["operator", "Operator"]] as [typeof view, string][]) : []),
+      ]
+    : [
+        ["home", "Dashboard"],
+        ["lobby", "Poker lobby"],
+        ["missions", "Missions"],
+        ["board", "Community"],
+        ["rewards", "My rewards"],
+        ...(adminToken ? ([["operator", "Operator"]] as [typeof view, string][]) : []),
+      ];
+
+  const alertCount =
+    live.filter(
+      (m) =>
+        (m.game?.hand?.legal?.length ?? 0) > 0 ||
+        (m.state === "MATCHED" && !m.seats[m.my_seat]?.authorized),
+    ).length + owed.filter((o) => ["OVERDUE_REVIEW", "RESTRICTED"].includes(o.state)).length;
+
   const top = (
     <header className="va-top">
-      <a className="va-brand" href="/dashboard/arena/" onClick={(event) => {
-        event.preventDefault(); setOpenId(null); setView("lobby"); }}>
-        <span style={{ width: 28, height: 28, display: "inline-flex", overflow: "hidden", flex: "0 0 28px" }}>
-          <BrandMark size={28} tile={false} />
-        </span>
-        <span>Veynod Arena</span><small>{t("SIMULATED")}</small>
-      </a>
+      {!embedded && (
+        <a className="va-brand" href="/dashboard/arena/" onClick={(event) => {
+          event.preventDefault(); setOpenId(null); setView("lobby"); }}>
+          <span style={{ width: 28, height: 28, display: "inline-flex", overflow: "hidden", flex: "0 0 28px" }}>
+            <BrandMark size={28} tile={false} />
+          </span>
+          <span>Veynod Arena</span><small>{t("SIMULATED")}</small>
+        </a>
+      )}
       <nav className="va-nav">
-        {([["home", "Dashboard"], ["lobby", "Poker lobby"], ["missions", "Missions"],
-          ["board", "Community"], ["rewards", "My rewards"],
-          ...(adminToken ? [["operator", "Operator"]] : [])] as [typeof view, string][])
-          .map(([key, label]) => (
+        {navItems.map(([key, label]) => (
           <button key={key} type="button" className={view === key && !openId ? "on" : ""}
             onClick={() => { setOpenId(null); setView(key); }}>
-            {t(label)}{key === "home" && live.length > 0 ? ` (${live.length})` : ""}
+            {t(label)}
+            {(key === "lobby" && embedded && live.length > 0) || (key === "home" && !embedded && live.length > 0)
+              ? ` (${live.length})`
+              : ""}
           </button>
         ))}
       </nav>
-      <button type="button" className="va-icon va-hide-sm" title={t("How it works")}
-        onClick={() => { setOpenId(null); setView("rules"); }}>?</button>
-      <button type="button" className="va-icon" title={t("Notifications")}
-        onClick={() => { setOpenId(null); setView(owed.some((o) => ["OVERDUE_REVIEW", "RESTRICTED"]
-          .includes(o.state)) ? "rewards" : "home"); }}>
-        🔔{(live.filter((m) => (m.game?.hand?.legal?.length ?? 0) > 0 || (m.state === "MATCHED"
-          && !m.seats[m.my_seat]?.authorized)).length + owed.filter((o) => ["OVERDUE_REVIEW",
-          "RESTRICTED"].includes(o.state)).length) > 0 && <i className="va-dot" />}
-      </button>
+      {!embedded && (
+        <button type="button" className="va-icon va-hide-sm" title={t("How it works")}
+          onClick={() => { setOpenId(null); setView("rules"); }}>?</button>
+      )}
+      {alertCount > 0 && (
+        <button type="button" className="va-icon" title={t("Notifications")}
+          onClick={() => { setOpenId(null); setView(owed.some((o) => ["OVERDUE_REVIEW", "RESTRICTED"]
+            .includes(o.state)) ? "rewards" : embedded ? "lobby" : "home"); }}>
+          🔔<i className="va-dot" />
+        </button>
+      )}
       {spec && (
         <span className="va-pill va-hide-sm" title={t("Unreserved simulated capacity")}>
           <i className="va-chip" />{asM(spec.unreserved_tokens ?? 0)} DEMO_M
@@ -564,13 +691,15 @@ export function ArenaHall({
       </button>
       {!embedded && <LanguageToggle />}
       {embedded ? (
-        <a className="va-dim va-hide-sm" href="/dashboard/arena/">{t("Full screen")} ↗</a>
+        <a className="va-btn va-hide-sm" style={{ textDecoration: "none" }} href="/dashboard/arena/">
+          {t("Full screen")} ↗
+        </a>
       ) : (
         <a className="va-dim va-hide-sm" href="/dashboard/?tab=federation">← {t("Federation lobby")}</a>
       )}
     </header>
   );
-  const notice = (
+  const notice = embedded ? null : (
     <div className="va-notice">
       {t("Simulated arena: no economic value. Stakes are DEMO_M; chips exist only inside a match. Nothing can be bought, withdrawn or exchanged.")}
     </div>
@@ -609,9 +738,20 @@ export function ArenaHall({
           raiseTo={raiseTo} setRaiseTo={setRaiseTo}
           onBack={() => { setOpenId(null); setReplay(null); }}
           onCall={call} onCommit={commit} onVerify={verify} />
+      ) : !lobby ? (
+        <div className="va-main">
+          <div>
+            <div className="va-skel-grid" aria-busy="true">
+              {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="va-skel-card" />)}
+            </div>
+          </div>
+          <aside className="va-side">
+            <div className="va-skel-card" style={{ height: 140 }} />
+          </aside>
+        </div>
       ) : (
         <>
-          {view === "home" && lobby && (
+          {view === "home" && (
             <HomeView lobby={lobby} stats={stats} board={board} live={live} t={t} busy={busy}
               modelClass={modelClass} setModelClass={setModelClass} spec={spec} onJoin={join}
               onLeaveQueue={() => void call("/v1/federation/arena/queue", undefined, "DELETE")}
@@ -633,19 +773,28 @@ export function ArenaHall({
           {["lobby", "board", "rules"].includes(view) && (
         <div className="va-main">
           <div>
-            {view === "lobby" && lobby && (
+            {view === "lobby" && (
               <LobbyView lobby={lobby} t={t} busy={busy} modelClass={modelClass}
                 setModelClass={setModelClass} spec={spec} onJoin={join}
                 onLeaveQueue={() => void call("/v1/federation/arena/queue", undefined, "DELETE")} />
             )}
             {view === "board" && <BoardView t={t} board={board} />}
-            {view === "rules" && lobby && <RulesView t={t} lobby={lobby} />}
+            {view === "rules" && <RulesView t={t} lobby={lobby} />}
           </div>
           <aside className="va-side">
             <div className="va-panel">
               <h3>{t("My tables")}</h3>
               {live.length === 0 && !lobby?.queued && (
                 <p className="va-dim">{t("You are not at any table.")}</p>
+              )}
+              {lobby?.queued && (
+                <div className="va-row">
+                  <span>{t("Waiting for players")} · {asM(lobby.queued.stake)} DEMO_M</span>
+                  <button type="button" className="va-btn warn" disabled={busy}
+                    onClick={() => void call("/v1/federation/arena/queue", undefined, "DELETE")}>
+                    {t("Cancel")}
+                  </button>
+                </div>
               )}
               {live.map((m) => (
                 <div className="va-row" key={m.match_id}>
@@ -657,12 +806,25 @@ export function ArenaHall({
                 </div>
               ))}
             </div>
-            {lobby && <PolicyPanel t={t} initial={lobby.policy} busy={busy}
-              onSave={(p) => void call("/v1/federation/arena/policy", p, "PUT")} />}
+            {embedded ? (
+              <details className="va-panel va-policy-fold">
+                <summary>{t("Agents at the table")}</summary>
+                <PolicyPanel t={t} initial={lobby.policy} busy={busy} bare
+                  onSave={(p) => void call("/v1/federation/arena/policy", p, "PUT")} />
+              </details>
+            ) : (
+              <PolicyPanel t={t} initial={lobby.policy} busy={busy}
+                onSave={(p) => void call("/v1/federation/arena/policy", p, "PUT")} />
+            )}
           </aside>
         </div>
           )}
         </>
+      )}
+      {embedded && (
+        <footer className="va-foot-note">
+          <span>{t("Simulated arena: no economic value. Stakes are DEMO_M; chips exist only inside a match. Nothing can be bought, withdrawn or exchanged.")}</span>
+        </footer>
       )}
       {declaring && lobby && (
         <DeclareDialog t={t} classes={lobby.model_classes} busy={busy}
@@ -1376,15 +1538,15 @@ function RulesView({ t, lobby }: { t: T; lobby: Lobby }) {
   );
 }
 
-function PolicyPanel({ t, initial, busy, onSave }: {
-  t: T; initial: Policy; busy: boolean; onSave: (p: Policy) => void;
+function PolicyPanel({ t, initial, busy, onSave, bare = false }: {
+  t: T; initial: Policy; busy: boolean; onSave: (p: Policy) => void; bare?: boolean;
 }) {
   const [p, setP] = useState(initial);
   useEffect(() => { setP(initial); }, [initial.agents_may_play, initial.max_stake,
     initial.matches_per_day]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <div className="va-panel">
-      <h3>{t("Agents at the table")}</h3>
+  const body = (
+    <>
+      {!bare && <h3>{t("Agents at the table")}</h3>}
       <label className="va-row" style={{ justifyContent: "flex-start", gap: 10 }}>
         <input type="checkbox" checked={p.agents_may_play}
           onChange={(event) => setP({ ...p, agents_may_play: event.target.checked })} />
@@ -1401,8 +1563,9 @@ function PolicyPanel({ t, initial, busy, onSave }: {
       <button type="button" className="va-btn" disabled={busy} style={{ marginTop: 8 }}
         onClick={() => onSave(p)}>{t("Save agent policy")}</button>
       <p className="va-dim" style={{ marginTop: 8 }}>{t("Only an owner can change this.")}</p>
-    </div>
+    </>
   );
+  return bare ? <div>{body}</div> : <div className="va-panel">{body}</div>;
 }
 
 // Seat slots around the felt, clockwise from the viewer at the bottom

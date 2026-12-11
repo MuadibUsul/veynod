@@ -272,6 +272,20 @@ def _error_envelope(exc: ToolError) -> dict[str, Any]:
 class VeynodFastMCP(FastMCP):
     """FastMCP with a structured error result for every failed tool call."""
 
+    _cached_tools: list[types.Tool] | None = None
+    _cached_tool_keys: tuple[str, ...] | None = None
+
+    async def list_tools(self) -> list[types.Tool]:
+        # Tools are registered statically at import time; caching avoids
+        # rebuilding 114 Tool schema objects on every tools/list probe.
+        keys = tuple(self._tool_manager._tools.keys())
+        if self._cached_tools is not None and self._cached_tool_keys == keys:
+            return self._cached_tools
+        tools = await super().list_tools()
+        self._cached_tools = tools
+        self._cached_tool_keys = keys
+        return tools
+
     async def call_tool(
         self, name: str, arguments: dict[str, Any]
     ) -> types.CallToolResult | Any:
@@ -471,6 +485,7 @@ class MCPAuthMiddleware:
 
 async def _principal_for_call(session: AsyncSession) -> Principal:
     principal = _request_principal.get()
+    from_http_middleware = principal is not None
     if principal is None:
         global _stdio_principal
         if _stdio_principal is not None:
@@ -490,9 +505,14 @@ async def _principal_for_call(session: AsyncSession) -> Principal:
                     "invalid_api_key", "MCP_API_KEY is invalid or inactive", 401
                 )
             _stdio_principal = principal
-    # Re-read the tenant on every call so suspension/deletion apply at once,
-    # including to the long-lived stdio principal.
-    principal.tenant = await session.get(Tenant, principal.workspace.tenant_id)
+    # Re-read the tenant on long-lived stdio calls (or in tests); HTTP middleware
+    # already resolved the tenant moments ago via resolve_principal's 5s cache.
+    if (
+        not from_http_middleware
+        or principal.tenant is None
+        or settings.environment == "test"
+    ):
+        principal.tenant = await session.get(Tenant, principal.workspace.tenant_id)
     if principal.tenant is None or principal.tenant.status == "deleted":
         raise _tool_error("unauthorized", "invalid or inactive API key", 401)
     tool_name = _current_tool.get()

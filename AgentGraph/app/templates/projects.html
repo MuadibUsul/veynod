@@ -5,30 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Veynod — Projects & Delivery</title>
   <style>
-    :root { color-scheme: dark; --bg:#0b0e14; --panel:#141a24; --line:#263041; --text:#e6edf7; --muted:#93a4bd; --accent:#3fb6ff; }
+    :root { color-scheme: light; --bg:#fafafa; --panel:#ffffff; --line:#eaeaea; --text:#1f2023; --muted:rgba(0,0,0,.62); --accent:#7856ff; }
     * { box-sizing: border-box; }
-    body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif; }
-    header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:2; }
+    body { margin:0; background:radial-gradient(50% 260px at 15% 0%,rgba(120,86,255,.08),transparent 70%),var(--bg); color:var(--text); font:14px/1.55 Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif; }
+    header { display:flex; align-items:center; gap:12px; height:60px; padding:0 24px; border-bottom:1px solid var(--line); background:rgba(250,250,250,.86); backdrop-filter:blur(12px); position:sticky; top:0; z-index:2; }
     header h1 { font-size:16px; margin:0; font-weight:650; }
-    header a { color:var(--muted); text-decoration:none; }
-    .wrap { max-width:1280px; margin:0 auto; padding:20px; }
-    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
-    .tabs button { background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; }
-    .tabs button.active { color:var(--text); border-color:var(--accent); background:#102335; }
+    header a { color:var(--accent); font-weight:500; text-decoration:none; }
+    .wrap { max-width:1280px; margin:0 auto; padding:24px; }
+    .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; }
+    .tabs button { background:rgba(0,0,0,.05); color:var(--muted); border:1px solid transparent; border-radius:999px; padding:7px 14px; font-weight:500; cursor:pointer; }
+    .tabs button.active { color:var(--accent); border-color:rgba(120,86,255,.24); background:#f4f3ff; }
     .grid { display:grid; gap:16px; }
     .cols { grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
-    .card h2 { font-size:14px; margin:0 0 12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+    .card h2 { font-size:12px; margin:0 0 12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
     table { width:100%; border-collapse:collapse; }
-    th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-    th { color:var(--muted); font-weight:600; font-size:12px; }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--muted); font-weight:600; font-size:12px; background:#fafafa; }
     code, pre { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; }
-    pre { white-space:pre-wrap; word-break:break-word; background:#0d1219; padding:10px; border-radius:8px; border:1px solid var(--line); max-height:260px; overflow:auto; }
-    input, button.primary { background:#0d1219; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-    button.primary { cursor:pointer; border-color:var(--accent); }
+    pre { white-space:pre-wrap; word-break:break-word; background:#190512; color:#f6f4fa; padding:12px; border-radius:10px; border:1px solid rgba(31,32,35,.12); max-height:260px; overflow:auto; }
+    input { background:#fff; color:var(--text); border:1px solid #d4d7df; border-radius:8px; padding:8px 12px; }
+    button.primary { background:#1f2023; color:#fff; border:0; border-radius:999px; padding:8px 16px; font-weight:500; cursor:pointer; }
     .muted { color:var(--muted); }
-    .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#1b2738; border:1px solid var(--line); font-size:12px; }
-    .error { color:#ff8a8a; }
+    .pill { display:inline-block; padding:2px 9px; border-radius:999px; background:#f4f3ff; color:var(--accent); border:1px solid rgba(120,86,255,.2); font-size:12px; font-weight:500; }
+    .error { color:#e11d48; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   </style>
 </head>

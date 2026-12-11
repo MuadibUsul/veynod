@@ -92,6 +92,23 @@ export function GovernanceView({
     () => proposals.filter((item) => item.status === "PENDING"),
     [proposals],
   );
+  const [proposalFilter, setProposalFilter] = useState<"pending" | "all">("all");
+  const [proposalPage, setProposalPage] = useState(1);
+  const PROPOSALS_PER_PAGE = 8;
+  const visibleProposals = useMemo(
+    () => (proposalFilter === "pending" ? pending : proposals),
+    [proposalFilter, pending, proposals],
+  );
+  const proposalPages = Math.max(1, Math.ceil(visibleProposals.length / PROPOSALS_PER_PAGE));
+  const safeProposalPage = Math.min(proposalPage, proposalPages);
+  const pagedProposals = useMemo(
+    () =>
+      visibleProposals.slice(
+        (safeProposalPage - 1) * PROPOSALS_PER_PAGE,
+        safeProposalPage * PROPOSALS_PER_PAGE,
+      ),
+    [visibleProposals, safeProposalPage],
+  );
 
   async function run(key: string, action: () => Promise<void>) {
     setBusy(key);
@@ -223,6 +240,64 @@ export function GovernanceView({
     owner?: string | null };
   const [namespaces, setNamespaces] = useState<NamespaceRow[]>([]);
   const [reserved, setReserved] = useState<string[]>([]);
+  const [nsQuery, setNsQuery] = useState("");
+  const [nsEmptyOnly, setNsEmptyOnly] = useState(false);
+  const [nsPage, setNsPage] = useState(1);
+  const [actionsPage, setActionsPage] = useState(1);
+  const NS_PER_PAGE = 8;
+  const ACTIONS_PER_PAGE = 5;
+
+  const emptyNamespaceCount = useMemo(
+    () =>
+      namespaces.filter(
+        (item) =>
+          (item.documents ?? 0) === 0 &&
+          item.namespace !== "default" &&
+          !reserved.includes(item.namespace),
+      ).length,
+    [namespaces, reserved],
+  );
+
+  const filteredNamespaces = useMemo(() => {
+    const q = nsQuery.trim().toLowerCase();
+    return namespaces.filter((item) => {
+      if (nsEmptyOnly) {
+        const removableEmpty =
+          (item.documents ?? 0) === 0 &&
+          item.namespace !== "default" &&
+          !reserved.includes(item.namespace);
+        if (!removableEmpty) return false;
+      }
+      if (!q) return true;
+      return (
+        item.namespace.toLowerCase().includes(q) ||
+        (item.owner ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [namespaces, nsQuery, nsEmptyOnly, reserved]);
+
+  const nsPages = Math.max(1, Math.ceil(filteredNamespaces.length / NS_PER_PAGE));
+  const safeNsPage = Math.min(nsPage, nsPages);
+  const pagedNamespaces = useMemo(
+    () =>
+      filteredNamespaces.slice(
+        (safeNsPage - 1) * NS_PER_PAGE,
+        safeNsPage * NS_PER_PAGE,
+      ),
+    [filteredNamespaces, safeNsPage],
+  );
+
+  const actionPages = Math.max(1, Math.ceil(actions.length / ACTIONS_PER_PAGE));
+  const safeActionsPage = Math.min(actionsPage, actionPages);
+  const pagedActions = useMemo(
+    () =>
+      actions.slice(
+        (safeActionsPage - 1) * ACTIONS_PER_PAGE,
+        safeActionsPage * ACTIONS_PER_PAGE,
+      ),
+    [actions, safeActionsPage],
+  );
+
   const loadNamespaces = useCallback(async () => {
     try {
       const listed = await request<{ items: NamespaceRow[]; reserved?: string[] }>(
@@ -234,8 +309,9 @@ export function GovernanceView({
     }
   }, [request, workspaceId]);
   useEffect(() => {
+    if (section !== "operations") return;
     void loadNamespaces();
-  }, [loadNamespaces]);
+  }, [section, loadNamespaces]);
 
   // 2026-10-24 decision 1: owners remove empty namespaces (evil-trial-ns).
   async function deleteNamespace(name: string) {
@@ -335,8 +411,9 @@ export function GovernanceView({
     }
   }, [request, workspaceId]);
   useEffect(() => {
+    if (section !== "operations") return;
     void loadIndexHealth();
-  }, [loadIndexHealth]);
+  }, [section, loadIndexHealth]);
 
   async function reindex(mode: "repair" | "full") {
     if (
@@ -369,11 +446,64 @@ export function GovernanceView({
 
       {section === "proposals" && (
         <div className="governance-panel">
-          {proposals.length === 0 ? (
+          {proposals.length > 0 && (
+            <div className="panel-toolbar" style={{ marginBottom: 12 }}>
+              <div className="segmented small" role="group">
+                <button
+                  type="button"
+                  className={proposalFilter === "all" ? "active" : ""}
+                  onClick={() => {
+                    setProposalFilter("all");
+                    setProposalPage(1);
+                  }}
+                >
+                  {t("All ({count})", { count: proposals.length })}
+                </button>
+                <button
+                  type="button"
+                  className={proposalFilter === "pending" ? "active" : ""}
+                  onClick={() => {
+                    setProposalFilter("pending");
+                    setProposalPage(1);
+                  }}
+                >
+                  {t("Pending ({count})", { count: pending.length })}
+                </button>
+              </div>
+              {proposalPages > 1 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {t("Page {page} / {pages} · {total} total", {
+                      page: safeProposalPage,
+                      pages: proposalPages,
+                      total: visibleProposals.length,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    disabled={safeProposalPage <= 1}
+                    onClick={() => setProposalPage((p) => Math.max(1, p - 1))}
+                  >
+                    {t("Previous page")}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    disabled={safeProposalPage >= proposalPages}
+                    onClick={() => setProposalPage((p) => Math.min(proposalPages, p + 1))}
+                  >
+                    {t("Next page")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {visibleProposals.length === 0 ? (
             <Empty title={t("No proposals yet")} detail={t("Agents can submit a proposal with POST /v1/documents/{doc_key}/proposals.")} />
           ) : (
             <div className="proposal-grid">
-              {proposals.map((proposal) => (
+              {pagedProposals.map((proposal) => (
                 <article key={proposal.id} className="proposal-card">
                   <header className="proposal-head">
                     <div>
@@ -512,37 +642,127 @@ export function GovernanceView({
           <SettingsGroup
             title={t("Namespaces")}
             description={t("An empty namespace (no live documents, no open tasks) can be removed.")}
+            action={
+              namespaces.length > 0 ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <input
+                    value={nsQuery}
+                    onChange={(event) => {
+                      setNsQuery(event.target.value);
+                      setNsPage(1);
+                    }}
+                    placeholder={t("Filter namespaces…")}
+                    style={{
+                      width: 170,
+                      height: 30,
+                      padding: "0 10px",
+                      borderRadius: 8,
+                      border: "1px solid var(--ds-border-default)",
+                      background: "var(--ds-surface-inset)",
+                      fontSize: 12,
+                    }}
+                  />
+                  {emptyNamespaceCount > 0 && (
+                    <button
+                      type="button"
+                      className={`button ${nsEmptyOnly ? "primary" : "ghost"} small`}
+                      onClick={() => {
+                        setNsEmptyOnly((v) => !v);
+                        setNsPage(1);
+                      }}
+                    >
+                      {t("Empty only ({count})", { count: emptyNamespaceCount })}
+                    </button>
+                  )}
+                </div>
+              ) : undefined
+            }
           >
             {namespaces.length === 0 ? (
               <SettingRow
                 label={t("No namespaces")}
                 description={t("Namespaces appear when agents or people first write to them.")}
               />
+            ) : filteredNamespaces.length === 0 ? (
+              <SettingRow
+                label={t("No matching namespaces")}
+              >
+                <button
+                  type="button"
+                  className="button ghost small"
+                  onClick={() => {
+                    setNsQuery("");
+                    setNsEmptyOnly(false);
+                    setNsPage(1);
+                  }}
+                >
+                  {t("Clear filters")}
+                </button>
+              </SettingRow>
             ) : (
-              namespaces.map((item) => {
-                const locked = item.namespace === "default" || reserved.includes(item.namespace);
-                const empty = (item.documents ?? 0) === 0;
-                return (
-                  <SettingRow
-                    key={item.namespace}
-                    label={<span className="mono">{item.namespace}</span>}
-                    description={[
-                      t("{count} document(s)", { count: item.documents ?? 0 }),
-                      item.owner,
-                      item.auto_registered ? t("auto-registered") : null,
-                    ].filter(Boolean).join(" · ")}
-                  >
-                    {!locked && (
-                      <button type="button" className="button danger small"
-                        disabled={!empty || busy === `namespace:${item.namespace}`}
-                        title={empty ? "" : t("Archive its documents first")}
-                        onClick={() => void deleteNamespace(item.namespace)}>
-                        {t("Remove")}
-                      </button>
-                    )}
-                  </SettingRow>
-                );
-              })
+              <>
+                {pagedNamespaces.map((item) => {
+                  const locked = item.namespace === "default" || reserved.includes(item.namespace);
+                  const empty = (item.documents ?? 0) === 0;
+                  return (
+                    <SettingRow
+                      key={item.namespace}
+                      label={<span className="mono">{item.namespace}</span>}
+                      description={[
+                        t("{count} document(s)", { count: item.documents ?? 0 }),
+                        item.owner,
+                        item.auto_registered ? t("auto-registered") : null,
+                      ].filter(Boolean).join(" · ")}
+                    >
+                      {!locked && empty ? (
+                        <button
+                          type="button"
+                          className="button danger small"
+                          disabled={busy === `namespace:${item.namespace}`}
+                          onClick={() => void deleteNamespace(item.namespace)}
+                        >
+                          {t("Remove")}
+                        </button>
+                      ) : !locked ? (
+                        <span className="muted" style={{ fontSize: 12 }} title={t("Archive its documents first")}>
+                          {t("In use")}
+                        </span>
+                      ) : null}
+                    </SettingRow>
+                  );
+                })}
+                {nsPages > 1 && (
+                  <SettingsFooter>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 12 }}>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {t("Page {page} / {pages} · {total} total", {
+                          page: safeNsPage,
+                          pages: nsPages,
+                          total: filteredNamespaces.length,
+                        })}
+                      </span>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="button ghost small"
+                          disabled={safeNsPage <= 1}
+                          onClick={() => setNsPage((p) => Math.max(1, p - 1))}
+                        >
+                          {t("Previous page")}
+                        </button>
+                        <button
+                          type="button"
+                          className="button ghost small"
+                          disabled={safeNsPage >= nsPages}
+                          onClick={() => setNsPage((p) => Math.min(nsPages, p + 1))}
+                        >
+                          {t("Next page")}
+                        </button>
+                      </div>
+                    </div>
+                  </SettingsFooter>
+                )}
+              </>
             )}
           </SettingsGroup>
 
@@ -619,54 +839,93 @@ export function GovernanceView({
                 description={t("Agents propose them with POST /v1/external-actions.")}
               />
             ) : (
-              actions.map((action) => (
-                <SettingRow
-                  key={action.id}
-                  tone={action.status === "PENDING_APPROVAL" ? "need" : undefined}
-                  label={
-                    <>
-                      {action.action_type}
-                      <span className={`pill ${statusTone(action.status)}`}>{t(action.status)}</span>
-                    </>
-                  }
-                  description={
-                    <>
-                      <span className="mono">{action.method} {action.target_url}</span>
-                      {action.payload && (
-                        <pre className="json-preview" aria-label="Action payload">
-                          {JSON.stringify(action.payload, null, 2)}
-                        </pre>
+              <>
+                {pagedActions.map((action) => {
+                  const hasCompensation = Boolean(
+                    action.compensation_payload &&
+                      Object.keys(action.compensation_payload).length > 0,
+                  );
+                  return (
+                    <SettingRow
+                      key={action.id}
+                      tone={action.status === "PENDING_APPROVAL" ? "need" : undefined}
+                      label={
+                        <>
+                          {action.action_type}
+                          <span className={`pill ${statusTone(action.status)}`}>{t(action.status)}</span>
+                        </>
+                      }
+                      description={
+                        <>
+                          <span className="mono">{action.method} {action.target_url}</span>
+                          {action.payload && (
+                            <pre className="json-preview" aria-label="Action payload">
+                              {JSON.stringify(action.payload, null, 2)}
+                            </pre>
+                          )}
+                          {action.headers && Object.keys(action.headers).length > 0 && (
+                            <pre className="json-preview" aria-label="Action headers">
+                              {JSON.stringify(action.headers, null, 2)}
+                            </pre>
+                          )}
+                          <span className="setting-desc-line">
+                            {t("{attempts}/{max} attempts", { attempts: action.attempts, max: action.max_attempts })}
+                            {" · "}{t("by")} {action.created_by}
+                          </span>
+                          {action.last_error && <span className="setting-desc-line danger-text">{action.last_error}</span>}
+                        </>
+                      }
+                    >
+                      {action.status === "PENDING_APPROVAL" && (
+                        <>
+                          <button type="button" className="button primary small" onClick={() => void approveAction(action)}>
+                            {t("Approve")}
+                          </button>
+                          <button type="button" className="button danger small" onClick={() => void rejectAction(action)}>
+                            {t("Reject")}
+                          </button>
+                        </>
                       )}
-                      {action.headers && Object.keys(action.headers).length > 0 && (
-                        <pre className="json-preview" aria-label="Action headers">
-                          {JSON.stringify(action.headers, null, 2)}
-                        </pre>
+                      {["SUCCEEDED", "FAILED"].includes(action.status) && hasCompensation && (
+                        <button type="button" className="button ghost small" onClick={() => void compensateAction(action)}>
+                          {t("Compensate")}
+                        </button>
                       )}
-                      <span className="setting-desc-line">
-                        {t("{attempts}/{max} attempts", { attempts: action.attempts, max: action.max_attempts })}
-                        {" · "}{t("by")} {action.created_by}
+                    </SettingRow>
+                  );
+                })}
+                {actionPages > 1 && (
+                  <SettingsFooter>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 12 }}>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        {t("Page {page} / {pages} · {total} total", {
+                          page: safeActionsPage,
+                          pages: actionPages,
+                          total: actions.length,
+                        })}
                       </span>
-                      {action.last_error && <span className="setting-desc-line danger-text">{action.last_error}</span>}
-                    </>
-                  }
-                >
-                  {action.status === "PENDING_APPROVAL" && (
-                    <>
-                      <button type="button" className="button primary small" onClick={() => void approveAction(action)}>
-                        {t("Approve")}
-                      </button>
-                      <button type="button" className="button danger small" onClick={() => void rejectAction(action)}>
-                        {t("Reject")}
-                      </button>
-                    </>
-                  )}
-                  {["SUCCEEDED", "FAILED"].includes(action.status) && (
-                    <button type="button" className="button ghost small" onClick={() => void compensateAction(action)}>
-                      {t("Compensate")}
-                    </button>
-                  )}
-                </SettingRow>
-              ))
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="button ghost small"
+                          disabled={safeActionsPage <= 1}
+                          onClick={() => setActionsPage((p) => Math.max(1, p - 1))}
+                        >
+                          {t("Previous page")}
+                        </button>
+                        <button
+                          type="button"
+                          className="button ghost small"
+                          disabled={safeActionsPage >= actionPages}
+                          onClick={() => setActionsPage((p) => Math.min(actionPages, p + 1))}
+                        >
+                          {t("Next page")}
+                        </button>
+                      </div>
+                    </div>
+                  </SettingsFooter>
+                )}
+              </>
             )}
           </SettingsGroup>
         </>

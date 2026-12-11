@@ -10,7 +10,7 @@
 // missing, in plain words, with the fix.
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -321,6 +321,64 @@ function isAlive(pid) {
   }
 }
 
+/** True when at least one configured hub worker lock points to a live process. */
+export function isHubRunning(config, { home = defaultHome(), alive = isAlive } = {}) {
+  if (!config?.identities?.length) return false;
+  for (const identity of hubWorkers(config)) {
+    const lockPath = join(veynodDir(home), `hub-${safeName(identity.agent_id)}.lock`);
+    try {
+      const held = Number(readFileSync(lockPath, "utf8").trim());
+      if (held && alive(held)) return true;
+    } catch {
+      // no lock file for this worker
+    }
+  }
+  return false;
+}
+
+/**
+ * Stop hub processes still serving revoked or replaced identities (e.g.
+ * desktop-7 after re-authorizing desktop-8) so the fresh identity comes online
+ * right away without manual task restarts.
+ */
+export function stopStaleHubs(activeIdentities, { home = defaultHome(), replaced = [],
+  alive = isAlive, kill = (pid) => process.kill(pid, "SIGTERM"), self = process.pid } = {}) {
+  const dir = veynodDir(home);
+  const keepFiles = new Set(
+    (activeIdentities || []).map((item) => `hub-${safeName(item.agent_id)}.lock`),
+  );
+  const forceStop = new Set(
+    (replaced || []).map((agentId) => `hub-${safeName(agentId)}.lock`),
+  );
+  let entries = [];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const stopped = [];
+  for (const name of entries) {
+    if (!name.startsWith("hub-") || !name.endsWith(".lock")) continue;
+    if (keepFiles.has(name) && !forceStop.has(name)) continue;
+    const lockPath = join(dir, name);
+    try {
+      const held = Number(readFileSync(lockPath, "utf8").trim());
+      if (held && held !== self && alive(held)) {
+        try {
+          kill(held);
+          stopped.push(held);
+        } catch {
+          // already exited or permission denied
+        }
+      }
+      unlinkSync(lockPath);
+    } catch {
+      // lock already gone
+    }
+  }
+  return stopped;
+}
+
 /**
  * The hub: every identity in the config, one stream each, in this process.
  * With run_tasks each identity runs as a runner (the scheduler places work and
@@ -329,7 +387,7 @@ function isAlive(pid) {
 export async function runHub(options, { listen, runComputer, version, say = () => {}, home = defaultHome(),
   config = loadConfig(home), forever = () => new Promise(() => {}), onStarted } = {}) {
   if (!config?.identities?.length) {
-    throw new Error("no identities on this computer yet: run `npx veynod` first");
+    throw new Error("no identities on this computer yet: run `npx veynod@latest` first");
   }
   const host = options.host && options.host !== "https://veynod.com" ? options.host : config.host;
   const releases = [];
@@ -348,12 +406,22 @@ export async function runHub(options, { listen, runComputer, version, say = () =
       releases.push(acquireLock(identity.agent_id, { home }));
       const key = readKey(identity);
       const tag = (text) => say(`[${identity.agent_id}] ${text}`);
+      const reloadKey = () => {
+        try {
+          const latest = loadConfig(home);
+          const fresh = latest?.identities?.find((item) => item.role === identity.role) || identity;
+          return readKey(fresh);
+        } catch {
+          return null;
+        }
+      };
       if (config.run_tasks) {
         // Work arrives only over the nerve socket the messenger holds.
         const messenger = await runComputer({ host, key, agent: identity.agent_id,
           runtime: config.runtime || "", exec: config.exec || "", slots: config.slots || 1,
           provider: config.provider || "", model: config.model || "",
           repos: config.repos || [], ...(config.deploy ? { deploy: config.deploy } : {}),
+          reloadKey,
           // This version's files were removed under the hub: exit, so the
           // service starts the version that is installed now.
           onRunnerMissing: () => {
@@ -407,7 +475,7 @@ export async function doctor({ home = defaultHome(), config = loadConfig(home), 
   const checks = [];
   const add = (id, ok, required, text, fix = null) => checks.push({ id, ok: Boolean(ok), required, text, fix });
   if (!config) {
-    add("config", false, true, "This computer is not connected.", "Run `npx veynod`.");
+    add("config", false, true, "This computer is not connected.", "Run `npx veynod@latest`.");
     return checks;
   }
   add("config", true, true, `Connected to ${config.host}.`);
@@ -421,7 +489,7 @@ export async function doctor({ home = defaultHome(), config = loadConfig(home), 
       key = readKey(identity);
     } catch {
       add(`key:${identity.agent_id}`, false, required, `The key for ${identity.agent_id} is missing.`,
-        "Run `npx veynod` again to reconnect.");
+        "Run `npx veynod@latest` again to reconnect.");
       continue;
     }
     if (identity.role === "computer") computerKey = key;
@@ -430,7 +498,7 @@ export async function doctor({ home = defaultHome(), config = loadConfig(home), 
       add(`key:${identity.agent_id}`, who.status === 200, required,
         who.status === 200 ? `${identity.agent_id} is accepted by the board.`
           : `The board refused ${identity.agent_id} (HTTP ${who.status}).`,
-        who.status === 200 ? null : "The key was revoked or expired: run `npx veynod` again.");
+        who.status === 200 ? null : "The key was revoked or expired: run `npx veynod@latest` again.");
     } catch (error) {
       add(`key:${identity.agent_id}`, false, required, `Veynod at ${config.host} did not answer (${error.message}).`,
         "Check the network or --host.");
@@ -460,7 +528,7 @@ export async function doctor({ home = defaultHome(), config = loadConfig(home), 
     add("runtime", ready, true,
       ready ? `${RUNTIME_NAMES[runtime] ?? runtime} is installed.` : `${named} is not installed or not on PATH.`,
       ready ? null : `Install ${named} (the command-line tool, not the desktop app) and sign in; `
-        + "run `npx veynod` again to see the commands.");
+        + "run `npx veynod@latest` again to see the commands.");
     if ((config.repos || []).length) {
       const git = onPath(run, "git", resolve);
       add("git", git, true, git ? "git is installed." : "git is missing.", git ? null : "Install git.");
@@ -475,7 +543,7 @@ export async function doctor({ home = defaultHome(), config = loadConfig(home), 
     add("service", installed, true, installed
       ? (config.run_tasks ? "The hub runs as a background service." : "The background service keeps this computer online.")
       : "No background service: nothing reaches this computer while it is not running.",
-    installed ? null : "Run `npx veynod` again (it installs it).");
+    installed ? null : "Run `npx veynod@latest` again (it installs it).");
   }
   if (computerKey) {
     try {

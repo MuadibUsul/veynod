@@ -19,6 +19,7 @@ from typing import Any
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.auth import Principal, ensure_namespace, require_permission
 from app.config import get_settings
@@ -52,8 +53,11 @@ def _uuid(value: str) -> uuid.UUID:
         raise NotFound("blob", f"blob '{value}' not found") from exc
 
 
-def blob_out(blob: Blob, *, include_download: bool = True) -> dict[str, Any]:
-    available = blob.content is not None and blob.deleted_at is None
+def blob_out(
+    blob: Blob, *, include_download: bool = True, has_bytes: bool | None = None
+) -> dict[str, Any]:
+    present = blob.content is not None if has_bytes is None else has_bytes
+    available = present and blob.deleted_at is None
     return {
         "id": str(blob.id),
         "sha256": blob.sha256,
@@ -68,14 +72,17 @@ def blob_out(blob: Blob, *, include_download: bool = True) -> dict[str, Any]:
     }
 
 
-def attachment_out(blob: Blob, attachment: DocumentBlob) -> dict[str, Any]:
+def attachment_out(
+    blob: Blob, attachment: DocumentBlob, *, has_bytes: bool | None = None
+) -> dict[str, Any]:
+    present = blob.content is not None if has_bytes is None else has_bytes
     return {
         "blob_id": str(blob.id),
         "file_name": attachment.file_name,
         "media_type": blob.media_type,
         "byte_size": blob.byte_size,
         "sha256": blob.sha256,
-        "available": blob.content is not None and blob.deleted_at is None,
+        "available": present and blob.deleted_at is None,
         "broken": blob.deleted_at is not None,
         "attached_at": attachment.created_at,
         "attached_by": attachment.created_by,
@@ -106,6 +113,34 @@ async def create_blob(
         Blob.sha256 == digest,
     ))
     if existing is not None and existing.content is not None and existing.deleted_at is None:
+        if existing.file_name != file_name[:512] and "/" in file_name:
+            from app.services import filesystem
+
+            actor_sig = agent or principal.agent_signature
+            slot, fs_state = await filesystem._load_fs_slot(
+                session,
+                principal.workspace.id,
+                create_if_missing=True,
+                actor=actor_sig,
+                for_update=True,
+            )
+            if slot is not None:
+                norm_target = filesystem.clean_fs_path(file_name[:512])
+                already_cloned = any(
+                    not c.get("trashed")
+                    and c.get("blob_id") == str(existing.id)
+                    and filesystem.clean_fs_path(c.get("path") or "") == norm_target
+                    for c in fs_state["blob_clones"].values()
+                )
+                if not already_cloned and norm_target:
+                    fs_state["blob_clones"][uuid.uuid4().hex[:16]] = {
+                        "blob_id": str(existing.id),
+                        "path": norm_target,
+                        "created_at": _utcnow().isoformat(),
+                        "uploader": actor_sig,
+                        "trashed": False,
+                    }
+                    await filesystem._save_fs_slot(session, slot, fs_state, actor_sig)
         return existing
     if existing is not None:
         # A purged content-addressed row is revived rather than duplicated.
@@ -145,16 +180,21 @@ async def list_blobs(
 ) -> dict[str, Any]:
     require_permission(principal, "doc:read")
     limit = max(1, min(limit, 500))
-    rows = (await session.execute(
-        select(Blob).where(Blob.workspace_id == principal.workspace.id)
-        .order_by(Blob.created_at.desc()).limit(limit)
-    )).scalars().all()
+    rows = (
+        await session.execute(
+            select(Blob, Blob.content.is_not(None))
+            .options(defer(Blob.content))
+            .where(Blob.workspace_id == principal.workspace.id)
+            .order_by(Blob.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
     total = await session.scalar(select(func.count(Blob.id)).where(
         Blob.workspace_id == principal.workspace.id))
     live = await session.scalar(select(func.coalesce(func.sum(Blob.byte_size), 0)).where(
         Blob.workspace_id == principal.workspace.id, Blob.deleted_at.is_(None)))
     return {
-        "items": [blob_out(row) for row in rows],
+        "items": [blob_out(row, has_bytes=bool(present)) for row, present in rows],
         "count": len(rows),
         "total": int(total or 0),
         "live_bytes": int(live or 0),
@@ -379,15 +419,21 @@ async def document_blobs(
 
     await _ensure_visible(session, principal, document, include_unverified=False,
                           include_tainted=False)
-    rows = (await session.execute(
-        select(DocumentBlob, Blob)
-        .join(Blob, Blob.id == DocumentBlob.blob_id)
-        .where(DocumentBlob.document_id == document.id)
-        .order_by(DocumentBlob.created_at)
-    )).all()
+    rows = (
+        await session.execute(
+            select(DocumentBlob, Blob, Blob.content.is_not(None))
+            .options(defer(Blob.content))
+            .join(Blob, Blob.id == DocumentBlob.blob_id)
+            .where(DocumentBlob.document_id == document.id)
+            .order_by(DocumentBlob.created_at)
+        )
+    ).all()
     return {
         "document": document.doc_key,
-        "items": [attachment_out(blob, attachment) for attachment, blob in rows],
+        "items": [
+            attachment_out(blob, attachment, has_bytes=bool(present))
+            for attachment, blob, present in rows
+        ],
         "count": len(rows),
     }
 

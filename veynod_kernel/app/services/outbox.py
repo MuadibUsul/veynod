@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+
 from sqlalchemy import text
 
 from app.config import settings
@@ -44,15 +45,17 @@ class OutboxDispatcher:
 
     async def _run(self) -> None:
         while not self._stopping:
+            dispatched = 0
             try:
-                await self._dispatch_once()
+                dispatched = await self._dispatch_once()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
                 logger.exception("Event outbox dispatch failed")
-            await asyncio.sleep(settings.outbox_poll_seconds)
+            idle_sleep = max(1.0, settings.outbox_poll_seconds)
+            await asyncio.sleep(settings.outbox_poll_seconds if dispatched else idle_sleep)
 
-    async def _dispatch_once(self) -> None:
+    async def _dispatch_once(self) -> int:
         async with session_scope() as session:
             rows = (
                 await session.execute(
@@ -72,7 +75,7 @@ class OutboxDispatcher:
             ).mappings().all()
             if not rows:
                 await session.commit()
-                return
+                return 0
             for row in rows:
                 payload = row["payload"]
                 if isinstance(payload, str):
@@ -108,6 +111,7 @@ class OutboxDispatcher:
                     {"outbox_id": row["outbox_id"], "oversized": oversized},
                 )
             await session.commit()
+            return len(rows)
 
 
 outbox_dispatcher = OutboxDispatcher()

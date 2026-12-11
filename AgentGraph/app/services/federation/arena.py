@@ -234,6 +234,14 @@ def _contract(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _parse_match_row(raw: Any) -> dict[str, Any]:
+    out = dict(raw)
+    for key in ("rules", "seats", "game", "result"):
+        if isinstance(out.get(key), str):
+            out[key] = json.loads(out[key])
+    return out
+
+
 async def _match(session: AsyncSession, match_id: str, *, lock: bool = False) -> dict[str, Any]:
     row = (
         (
@@ -250,11 +258,7 @@ async def _match(session: AsyncSession, match_id: str, *, lock: bool = False) ->
     )
     if row is None:
         raise FederationError("FED_E_MATCH_UNKNOWN", "no such match")
-    out = dict(row)
-    for key in ("rules", "seats", "game", "result"):
-        if isinstance(out.get(key), str):
-            out[key] = json.loads(out[key])
-    return out
+    return _parse_match_row(row)
 
 
 def _seat_of(row: dict[str, Any], fid: str) -> int:
@@ -769,9 +773,17 @@ async def _create_match(
 # ── views ─────────────────────────────────────────────────────────────────
 
 
-async def _view(session: AsyncSession, row: dict[str, Any], seat: int | None) -> dict[str, Any]:
+async def _view(
+    session: AsyncSession,
+    row: dict[str, Any],
+    seat: int | None,
+    *,
+    history_rows: list[Any] | None = None,
+) -> dict[str, Any]:
     history = (
-        (
+        history_rows
+        if history_rows is not None
+        else (
             await session.execute(
                 text(
                     "SELECT from_state, to_state, actor, note, created_at FROM "
@@ -887,25 +899,57 @@ async def get_match(workspace_id: str, match_id: str) -> dict[str, Any]:
         return await _view(session, row, seat)
 
 
+async def _list_matches_in_session(
+    session: AsyncSession, me: str, *, limit: int = 50
+) -> list[dict[str, Any]]:
+    raw_rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT m.* FROM federation_arena_players p JOIN "
+                    "federation_arena_matches m USING (match_id) WHERE p.fid = :m "
+                    "ORDER BY m.created_at DESC LIMIT :lim"
+                ),
+                {"m": me, "lim": limit},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if not raw_rows:
+        return []
+    rows = [_parse_match_row(r) for r in raw_rows]
+    ids = [r["match_id"] for r in rows]
+    hist_all = (
+        (
+            await session.execute(
+                text(
+                    "SELECT match_id, from_state, to_state, actor, note, created_at FROM "
+                    "federation_arena_history WHERE match_id = ANY(:ids) ORDER BY id"
+                ),
+                {"ids": ids},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    hist_by_match: dict[str, list[Any]] = {}
+    for h in hist_all:
+        hist_by_match.setdefault(h["match_id"], []).append(h)
+    out = []
+    for row in rows:
+        seat = _seat_of(row, me)
+        out.append(
+            await _view(session, row, seat, history_rows=hist_by_match.get(row["match_id"], []))
+        )
+    return out
+
+
 async def list_matches(workspace_id: str) -> list[dict[str, Any]]:
     require_enabled()
     async with async_session_factory() as session:
         me = await rights.fid_of(session, workspace_id)
-        ids = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT p.match_id FROM federation_arena_players p JOIN "
-                        "federation_arena_matches m USING (match_id) WHERE p.fid = :m "
-                        "ORDER BY m.created_at DESC LIMIT 50"
-                    ),
-                    {"m": me},
-                )
-            )
-            .scalars()
-            .all()
-        )
-    return [await get_match(workspace_id, m) for m in ids]
+        return await _list_matches_in_session(session, me)
 
 
 # ── setup: authorize, commit, reveal ──────────────────────────────────────
@@ -2062,30 +2106,82 @@ async def get_obligation_for(workspace_id: str, obligation_id: str) -> dict[str,
     return await get_obligation(obligation_id)
 
 
-async def list_obligations(workspace_id: str) -> dict[str, Any]:
-    require_enabled()
-    async with async_session_factory() as session:
-        me = await rights.fid_of(session, workspace_id)
-        ids = [
-            r[0]
-            for r in (
-                await session.execute(
-                    text(
-                        "SELECT obligation_id FROM federation_arena_obligations WHERE "
-                        "obligor_fid = :m OR obligee_fid = :m ORDER BY created_at DESC LIMIT 100"
-                    ),
-                    {"m": me},
-                )
-            ).all()
-        ]
-        restriction = await active_restriction(session, me)
-    views = [await get_obligation(i) for i in ids]
+async def _list_obligations_in_session(session: AsyncSession, me: str) -> dict[str, Any]:
+    raw_obs = (
+        (
+            await session.execute(
+                text(
+                    "SELECT * FROM federation_arena_obligations WHERE "
+                    "obligor_fid = :m OR obligee_fid = :m ORDER BY created_at DESC LIMIT 100"
+                ),
+                {"m": me},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    restriction = await active_restriction(session, me)
+    if not raw_obs:
+        return {
+            "owed_by_me": [],
+            "owed_to_me": [],
+            "restricted": restriction is not None,
+            "restriction_scope": "new arena matches only" if restriction else None,
+        }
+    obs = []
+    ids = []
+    for raw in raw_obs:
+        d = dict(raw)
+        if isinstance(d.get("facts"), str):
+            d["facts"] = json.loads(d["facts"])
+        obs.append(d)
+        ids.append(d["obligation_id"])
+    hist_rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT * FROM federation_arena_obligation_history WHERE "
+                    "obligation_id = ANY(:ids) ORDER BY id"
+                ),
+                {"ids": ids},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    hist_by_ob: dict[str, list[Any]] = {}
+    for h in hist_rows:
+        hist_by_ob.setdefault(h["obligation_id"], []).append(h)
+    rest_rows = (
+        (
+            await session.execute(
+                text("SELECT * FROM federation_arena_restrictions WHERE obligation_id = ANY(:ids)"),
+                {"ids": ids},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    rest_by_ob = {r["obligation_id"]: dict(r) for r in rest_rows}
+    views = [
+        _ob_out(
+            ob, hist_by_ob.get(ob["obligation_id"], []), rest_by_ob.get(ob["obligation_id"])
+        )
+        for ob in obs
+    ]
     return {
         "owed_by_me": [v for v in views if v["obligor"] == me],
         "owed_to_me": [v for v in views if v["obligee"] == me],
         "restricted": restriction is not None,
         "restriction_scope": "new arena matches only" if restriction else None,
     }
+
+
+async def list_obligations(workspace_id: str) -> dict[str, Any]:
+    require_enabled()
+    async with async_session_factory() as session:
+        me = await rights.fid_of(session, workspace_id)
+        return await _list_obligations_in_session(session, me)
 
 
 async def state_case(
@@ -2351,65 +2447,56 @@ CASH_LEVELS = (100_000, 500_000, 1_000_000, 2_000_000, 5_000_000)
 SNG_LEVELS = (100_000, 1_000_000, 5_000_000)
 
 
-async def lobby(workspace_id: str) -> dict[str, Any]:
-    """What a player picks from: each table level and size per model class,
-    how many are waiting, the cash tables with a free seat, and where this
-    workspace stands."""
-    require_enabled()
+async def _lobby_in_session(session: AsyncSession, me: str | None) -> dict[str, Any]:
     rules = _rules()
     rules_hash = engine.rules_hash(rules)
-    async with async_session_factory() as session:
-        try:
-            me: str | None = await rights.fid_of(session, workspace_id)
-        except FederationError:
-            me = None
-        waiting = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT mode, table_size, stake, model_class, count(*) AS n FROM "
-                        "federation_arena_queue WHERE state = 'WAITING' AND rules_hash = :h "
-                        + ("AND fid <> :f " if me else "")
-                        + "GROUP BY 1, 2, 3, 4"
-                    ),
-                    {"h": rules_hash, **({"f": me} if me else {})},
-                )
+    waiting = (
+        (
+            await session.execute(
+                text(
+                    "SELECT mode, table_size, stake, model_class, count(*) AS n FROM "
+                    "federation_arena_queue WHERE state = 'WAITING' AND rules_hash = :h "
+                    + ("AND fid <> :f " if me else "")
+                    + "GROUP BY 1, 2, 3, 4"
+                ),
+                {"h": rules_hash, **({"f": me} if me else {})},
             )
-            .mappings()
-            .all()
         )
-        open_rows = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT match_id, stake, model_class, state, seats FROM "
-                        "federation_arena_matches WHERE mode = 'cash' AND table_size = 6 AND "
-                        "rules_hash = :h AND state IN ('MATCHED', 'PLAYING') AND "
-                        "(game IS NULL OR NOT (game->>'finished')::boolean)"
-                    ),
-                    {"h": rules_hash},
-                )
+        .mappings()
+        .all()
+    )
+    open_rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT match_id, stake, model_class, state, seats FROM "
+                    "federation_arena_matches WHERE mode = 'cash' AND table_size = 6 AND "
+                    "rules_hash = :h AND state IN ('MATCHED', 'PLAYING') AND "
+                    "(game IS NULL OR NOT (game->>'finished')::boolean)"
+                ),
+                {"h": rules_hash},
             )
-            .mappings()
-            .all()
         )
-        mine = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT entry_id, mode, table_size, stake, model_class, created_at FROM "
-                        "federation_arena_queue WHERE fid = :f AND state = 'WAITING'"
-                    ),
-                    {"f": me},
-                )
+        .mappings()
+        .all()
+    )
+    mine = (
+        (
+            await session.execute(
+                text(
+                    "SELECT entry_id, mode, table_size, stake, model_class, created_at FROM "
+                    "federation_arena_queue WHERE fid = :f AND state = 'WAITING'"
+                ),
+                {"f": me},
             )
-            .mappings()
-            .first()
-            if me
-            else None
         )
-        restriction = await active_restriction(session, me) if me else None
-        policy = await _policy(session, me or "")
+        .mappings()
+        .first()
+        if me
+        else None
+    )
+    restriction = await active_restriction(session, me) if me else None
+    policy = await _policy(session, me or "")
     counts = {
         (r["mode"], int(r["table_size"]), int(r["stake"]), r["model_class"]): int(r["n"])
         for r in waiting
@@ -2481,6 +2568,19 @@ async def lobby(workspace_id: str) -> dict[str, Any]:
     }
 
 
+async def lobby(workspace_id: str) -> dict[str, Any]:
+    """What a player picks from: each table level and size per model class,
+    how many are waiting, the cash tables with a free seat, and where this
+    workspace stands."""
+    require_enabled()
+    async with async_session_factory() as session:
+        try:
+            me: str | None = await rights.fid_of(session, workspace_id)
+        except FederationError:
+            me = None
+        return await _lobby_in_session(session, me)
+
+
 async def _closed_results(session: AsyncSession, fid: str | None = None) -> list[dict]:
     query = (
         "SELECT match_id, mode, table_size, model_class, stake, seats, result, updated_at "
@@ -2528,12 +2628,8 @@ def _tally(rows: list[dict], fid: str) -> dict[str, Any]:
     return {"played": won + lost + even, "won": won, "lost": lost, "even": even, "net": net}
 
 
-async def my_record(workspace_id: str) -> dict[str, Any]:
-    """This workspace's record and its recent finished matches."""
-    require_enabled()
-    async with async_session_factory() as session:
-        me = await rights.fid_of(session, workspace_id)
-        rows = await _closed_results(session, me)
+async def _my_record_in_session(session: AsyncSession, me: str) -> dict[str, Any]:
+    rows = await _closed_results(session, me)
     recent = []
     for r in rows[:20]:
         fids = r["proof"]["seats"]
@@ -2566,27 +2662,67 @@ async def my_record(workspace_id: str) -> dict[str, Any]:
     }
 
 
-async def leaderboard(limit: int = 20) -> dict[str, Any]:
-    """Standings over finished matches: net DEMO_M and wins per workspace.
-    Shows a workspace's public handle when it has one."""
+async def my_record(workspace_id: str) -> dict[str, Any]:
+    """This workspace's record and its recent finished matches."""
     require_enabled()
-    from app.services.federation import identity
-
     async with async_session_factory() as session:
-        rows = await _closed_results(session)
-        fids = {f for r in rows for f in r["proof"]["seats"]}
-        board = []
-        for fid in fids:
-            board.append(
-                {"fid": fid, "handle": await identity._alias(session, fid), **_tally(rows, fid)}
+        me = await rights.fid_of(session, workspace_id)
+        return await _my_record_in_session(session, me)
+
+
+async def _leaderboard_in_session(session: AsyncSession, limit: int = 20) -> dict[str, Any]:
+    rows = await _closed_results(session)
+    totals: dict[str, dict[str, int]] = {}
+    for r in rows:
+        fids = r["proof"]["seats"]
+        nets = r["proof"]["nets"]
+        by_fid: dict[str, int] = {}
+        for f, n in zip(fids, nets, strict=True):
+            by_fid[f] = by_fid.get(f, 0) + int(n)
+        for fid, match_net in by_fid.items():
+            entry = totals.setdefault(fid, {"played": 0, "won": 0, "lost": 0, "even": 0, "net": 0})
+            entry["played"] += 1
+            entry["net"] += match_net
+            if match_net > 0:
+                entry["won"] += 1
+            elif match_net < 0:
+                entry["lost"] += 1
+            else:
+                entry["even"] += 1
+    cap = max(1, min(limit, 100))
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1]["net"], -kv[1]["won"], kv[0]))[:cap]
+    top_fids = [fid for fid, _ in ranked]
+    handles: dict[str, str] = {}
+    if top_fids:
+        handles = {
+            a["target_id"]: a["display_handle"]
+            for a in (
+                await session.execute(
+                    text(
+                        "SELECT target_id, display_handle FROM federation_addresses "
+                        "WHERE target_id = ANY(:fids) AND status = 'active'"
+                    ),
+                    {"fids": top_fids},
+                )
             )
-    board.sort(key=lambda b: (-b["net"], -b["won"], b["fid"]))
+            .mappings()
+            .all()
+        }
+    board = [{"fid": fid, "handle": handles.get(fid), **stats} for fid, stats in ranked]
     return {
-        "items": board[: max(1, min(limit, 100))],
+        "items": board,
         "unit": rights.UNIT,
         "economic_value": "none",
         "notice": NOTICE,
     }
+
+
+async def leaderboard(limit: int = 20) -> dict[str, Any]:
+    """Standings over finished matches: net DEMO_M and wins per workspace.
+    Shows a workspace's public handle when it has one."""
+    require_enabled()
+    async with async_session_factory() as session:
+        return await _leaderboard_in_session(session, limit)
 
 
 MISSIONS = (
@@ -2607,28 +2743,23 @@ ACHIEVEMENTS = (
 )
 
 
-async def my_stats(workspace_id: str) -> dict[str, Any]:
-    """Hands, pots, showdowns and tables from this workspace's matches (live
-    and finished), with missions (rolling targets) and achievements."""
-    require_enabled()
-    async with async_session_factory() as session:
-        me = await rights.fid_of(session, workspace_id)
-        rows = (
-            (
-                await session.execute(
-                    text(
-                        "SELECT m.match_id, m.mode, m.table_size, m.model_class, m.stake, "
-                        "m.state, m.seats, m.game, m.result, m.updated_at FROM "
-                        "federation_arena_matches m WHERE m.match_id IN (SELECT match_id FROM "
-                        "federation_arena_players WHERE fid = :f) AND m.game IS NOT NULL "
-                        "ORDER BY m.updated_at DESC LIMIT 200"
-                    ),
-                    {"f": me},
-                )
+async def _my_stats_in_session(session: AsyncSession, me: str) -> dict[str, Any]:
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT m.match_id, m.mode, m.table_size, m.model_class, m.stake, "
+                    "m.state, m.seats, m.game, m.result, m.updated_at FROM "
+                    "federation_arena_matches m WHERE m.match_id IN (SELECT match_id FROM "
+                    "federation_arena_players WHERE fid = :f) AND m.game IS NOT NULL "
+                    "ORDER BY m.updated_at DESC LIMIT 200"
+                ),
+                {"f": me},
             )
-            .mappings()
-            .all()
         )
+        .mappings()
+        .all()
+    )
     st = {
         "hands_played": 0,
         "hands_won": 0,
@@ -2715,6 +2846,60 @@ async def my_stats(workspace_id: str) -> dict[str, Any]:
         "sessions": sessions[:20],
         "economic_value": "none",
     }
+
+
+async def my_stats(workspace_id: str) -> dict[str, Any]:
+    """Hands, pots, showdowns and tables from this workspace's matches (live
+    and finished), with missions (rolling targets) and achievements."""
+    require_enabled()
+    async with async_session_factory() as session:
+        me = await rights.fid_of(session, workspace_id)
+        return await _my_stats_in_session(session, me)
+
+
+async def bootstrap(workspace_id: str, *, lite: bool = False, limit: int = 20) -> dict[str, Any]:
+    """Single-session Arena payload eliminating multi-request client waterfalls."""
+    require_enabled()
+    async with async_session_factory() as session:
+        try:
+            me: str | None = await rights.fid_of(session, workspace_id)
+        except FederationError:
+            me = None
+        lobby_data = await _lobby_in_session(session, me)
+        matches_data = await _list_matches_in_session(session, me) if me else []
+        specs_data = await rights.list_specs_in_session(session, me) if me else []
+        if lite:
+            return {
+                "identity_enabled": me is not None,
+                "fid": me,
+                "lobby": lobby_data,
+                "matches": matches_data,
+                "specs": specs_data,
+            }
+        board_data = await _leaderboard_in_session(session, limit)
+        record_data = await _my_record_in_session(session, me) if me else None
+        obs_data = (
+            await _list_obligations_in_session(session, me)
+            if me
+            else {
+                "owed_by_me": [],
+                "owed_to_me": [],
+                "restricted": False,
+                "restriction_scope": None,
+            }
+        )
+        stats_data = await _my_stats_in_session(session, me) if me else None
+        return {
+            "identity_enabled": me is not None,
+            "fid": me,
+            "lobby": lobby_data,
+            "matches": matches_data,
+            "specs": specs_data,
+            "leaderboard": board_data,
+            "record": record_data,
+            "obligations": obs_data,
+            "stats": stats_data,
+        }
 
 
 async def admin_obligations(state: str | None = None) -> list[dict[str, Any]]:

@@ -89,7 +89,7 @@ test("doctor: not connected, then what the computer and the board are missing", 
   const home = mkdtempSync(join(tmpdir(), "veynod-up-"));
   const none = await doctor({ home });
   assert.equal(doctorOk(none), false);
-  assert.match(none[0].fix, /npx veynod`/);
+  assert.match(none[0].fix, /npx veynod@latest`/);
 
   const server = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json");

@@ -54,7 +54,8 @@ async def _ensure_slot_quota(session: AsyncSession, workspace: Workspace) -> Non
     _, limit = settings.tier_limits(workspace.tier)
     used = await session.scalar(
         select(func.count(ContextSlot.id)).where(
-            ContextSlot.workspace_id == workspace.id
+            ContextSlot.workspace_id == workspace.id,
+            ContextSlot.slot_key != "_system/finder_fs",
         )
     )
     if (used or 0) >= limit:
@@ -165,7 +166,8 @@ async def list_slots(
 ) -> SlotListResponse:
     require_permission(principal, "state:read")
     query = select(ContextSlot).where(
-        ContextSlot.workspace_id == principal.workspace.id
+        ContextSlot.workspace_id == principal.workspace.id,
+        ContextSlot.slot_key != "_system/finder_fs",
     )
     if namespace:
         ensure_namespace(principal, namespace)

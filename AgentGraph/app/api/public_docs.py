@@ -190,9 +190,9 @@ def _render(slug: str, lang: str) -> str:
 <link rel="alternate" hreflang="zh" href="{_e(base_url + _path(slug, 'zh'))}">
 <link rel="alternate" hreflang="zh-Hans" href="{_e(base_url + _path(slug, 'zh'))}">
 <link rel="alternate" hreflang="x-default" href="{_e(base_url + _path(slug, 'en'))}">
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">
+<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261206">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Veynod">
 <meta property="og:title" content="{_e(headline)}">
@@ -207,15 +207,31 @@ def _render(slug: str, lang: str) -> str:
 <meta name="twitter:image" content="{base_url}/og.png">
 <script type="application/ld+json">{jsonld}</script>
 <style>
-body{{margin:0;font:16px/1.6 system-ui,sans-serif;color:#1f2133;background:#fbfbfe}}
-header{{display:flex;gap:16px;align-items:center;justify-content:space-between;
-padding:12px 20px;border-bottom:1px solid #e4e4f0;background:#fff}}
-a{{color:#4f46e5}}main{{display:flex;gap:32px;max-width:1100px;margin:0 auto;padding:24px 20px}}
-nav ul{{list-style:none;padding-left:0}}nav .group{{font-weight:600;font-size:13px;color:#6b6f8a}}
-article{{flex:1;min-width:0}}pre{{background:#14152b;color:#eef;padding:12px;overflow:auto;
-border-radius:8px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #e4e4f0;
-padding:6px;text-align:left;vertical-align:top}}.callout{{border-left:4px solid #6366f1;
-padding:8px 12px;background:#eef}}@media (max-width:720px){{main{{flex-direction:column}}}}
+:root{{color-scheme:light}}
+body{{margin:0;font:16px/1.65 Inter,system-ui,-apple-system,sans-serif;
+color:#1f2023;background:#fafafa;-webkit-font-smoothing:antialiased}}
+header{{position:sticky;top:0;z-index:10;display:flex;gap:16px;
+align-items:center;justify-content:space-between;height:64px;padding:0 24px;
+border-bottom:1px solid #eaeaea;background:rgba(250,250,250,.86);
+backdrop-filter:blur(12px)}}
+a{{color:#7856ff;text-decoration:none}}a:hover{{text-decoration:underline}}
+main{{display:flex;gap:40px;max-width:1120px;margin:0 auto;padding:32px 24px 64px}}
+nav{{width:240px;flex:none}}nav ul{{list-style:none;padding-left:0;margin:0}}
+nav li{{margin:4px 0}}
+nav .group{{font-weight:600;font-size:12px;text-transform:uppercase;
+letter-spacing:.05em;color:#797979;margin-top:16px}}
+article{{flex:1;min-width:0;background:#fff;border:1px solid #eaeaea;
+border-radius:16px;padding:32px 36px}}
+article h1{{margin-top:0;font-size:32px;letter-spacing:-.025em}}
+pre{{background:#190512;color:#f6f4fa;padding:16px;overflow:auto;
+border-radius:12px;font-size:13px}}
+table{{border-collapse:collapse;width:100%}}
+td,th{{border:1px solid #eaeaea;padding:10px 12px;text-align:left;vertical-align:top}}
+th{{background:#fafafa;font-size:13px}}
+.callout{{border-left:3px solid #7856ff;padding:12px 16px;
+border-radius:0 10px 10px 0;background:#f4f3ff}}
+@media (max-width:720px){{main{{flex-direction:column}}
+nav{{width:auto}}article{{padding:22px}}}}
 </style></head><body>
 <a href="#content">{_e("Skip to content" if lang == "en" else "跳到正文")}</a>
 <header><strong>Veynod Docs</strong>
@@ -223,7 +239,10 @@ padding:8px 12px;background:#eef}}@media (max-width:720px){{main{{flex-direction
 <a href="/dashboard/">{_e("Console" if lang == "en" else "控制台")}</a></span></header>
 <main><nav aria-label="{_e("Documentation" if lang == "en" else "文档导航")}"><ul>{nav}</ul></nav>
 <article id="content"><h1>{_e(title)}</h1><p>{_e(_t(page["summary"], lang))}</p>{body}</article>
-</main></body></html>"""
+</main><footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
+<span><a href="/{'zh/' if lang == 'zh' else ''}terms/">{'服务条款' if lang == 'zh' else 'Terms'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}privacy/">{'隐私政策' if lang == 'zh' else 'Privacy'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}refunds/">{'退款政策' if lang == 'zh' else 'Refunds'}</a> · <a href="mailto:contact@mosiken.org">contact@mosiken.org</a></span>
+<span>Mosiken LLC · 30 N Gould St Ste R, Sheridan, WY 82801, USA</span>
+</footer></body></html>"""
 
 
 @router.get("/docs")

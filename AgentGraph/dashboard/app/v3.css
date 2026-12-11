@@ -3037,76 +3037,7 @@ body::before {
 }
 
 /* ------------------------------------------------------------- documents */
-
-.documents-layout {
-  grid-template-columns: 292px minmax(0, 1fr);
-  gap: var(--ds-space-3);
-}
-
-.doc-list {
-  max-height: calc(100vh - 260px);
-  padding: var(--ds-space-3);
-}
-
-.doc-group-label {
-  padding: 6px 4px;
-  font-size: 10.5px;
-}
-
-.doc-item {
-  min-height: 44px;
-  padding: 7px 8px;
-  border-radius: var(--ds-radius-sm);
-}
-
-.doc-item:hover {
-  background: var(--ds-surface-subtle);
-}
-
-.doc-item.active {
-  border-color: var(--ds-border-default);
-  background: var(--ds-surface-raised);
-  box-shadow: inset 2px 0 0 var(--ds-accent);
-}
-
-.doc-item-title {
-  font-size: 13px;
-}
-
-.doc-item-key {
-  font-size: 10.5px;
-}
-
-.doc-item-side {
-  font-size: 10.5px;
-}
-
-.doc-editor {
-  min-height: 500px;
-  padding: var(--ds-space-5);
-}
-
-.doc-placeholder {
-  min-height: 420px;
-  color: var(--ds-text-muted);
-}
-
-.doc-placeholder h2 {
-  font-size: var(--ds-text-title);
-}
-
-.doc-placeholder p {
-  font-size: 13px;
-}
-
-.doc-editor-head h2 {
-  font-size: 22px;
-}
-
-.doc-meta {
-  gap: 6px;
-  font-size: 11px;
-}
+/* Consolidated into finder.css (macOS Finder / iOS Files workspace view). */
 
 /* ---------------------------------------------------------------- agents */
 

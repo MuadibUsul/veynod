@@ -28,7 +28,7 @@ const og = `<!doctype html><html><head><meta charset="utf-8">
   h1 { position: absolute; left: 80px; right: 80px; top: 214px; margin: 0; font-size: 68px; line-height: 1.08; letter-spacing: -2.5px; font-weight: 700; }
   h1 span { display: block; color: #667085; }
   .rule { position: absolute; left: 80px; right: 80px; bottom: 96px; height: 8px; border-radius: 4px; background: #E5E7EB; }
-  .rule i { position: absolute; left: 0; top: 0; bottom: 0; width: 34%; border-radius: 4px; background: #00C2FF; }
+  .rule i { position: absolute; left: 0; top: 0; bottom: 0; width: 34%; border-radius: 4px; background: #7856FF; }
   .url { position: absolute; right: 80px; top: 92px; font-weight: 500; font-size: 24px; color: #667085; }
 </style></head><body>
   <div class="word">${brand("mark.svg")}<span>eynod</span></div>
@@ -44,16 +44,16 @@ async function icon(svg, size, path) {
   await page.setContent(`<html><body style="margin:0;background:transparent">${sized(svg, size)}</body></html>`);
   await page.screenshot({ path: join(ROOT, path), omitBackground: true });
 }
-const dark = brand("icon-dark.svg");
-await icon(dark, 180, "app/static/apple-touch-icon.png");
-await icon(dark, 180, "dashboard/app/apple-icon.png");
-await icon(dark, 512, "dashboard/app/icon.png");
+const tile = readFileSync(join(ROOT, "app/static/favicon.svg"), "utf8");
+await icon(tile, 180, "app/static/apple-touch-icon.png");
+await icon(tile, 180, "dashboard/app/apple-icon.png");
+await icon(tile, 512, "dashboard/app/icon.png");
 
 // favicon.ico: 16, 32 and 48 px PNG frames in one ICO container.
 const frames = [];
 for (const size of [16, 32, 48]) {
   await page.setViewportSize({ width: size, height: size });
-  await page.setContent(`<html><body style="margin:0;background:transparent">${sized(dark, size)}</body></html>`);
+  await page.setContent(`<html><body style="margin:0;background:transparent">${sized(tile, size)}</body></html>`);
   frames.push([size, await page.screenshot({ omitBackground: true })]);
 }
 const header = Buffer.alloc(6 + 16 * frames.length);

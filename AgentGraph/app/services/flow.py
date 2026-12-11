@@ -21,7 +21,9 @@ answers the page in one call, so the console never stitches five lists:
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -29,8 +31,23 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal
+from app.config import get_settings
 from app.services import deploys, diagrams, presence, runners
 from app.services.kernel_delivery import kernel_owns_steps
+
+settings = get_settings()
+_OVERVIEW_TTL_SECONDS = 3.0
+_OVERVIEW_CACHE: dict[tuple[str, str, tuple[str, ...]], tuple[float, dict[str, Any]]] = {}
+_OVERVIEW_INFLIGHT: dict[tuple[str, str, tuple[str, ...]], asyncio.Future[dict[str, Any]]] = {}
+
+
+def invalidate_overview_cache(workspace_id: Any = None) -> None:
+    if workspace_id is None:
+        _OVERVIEW_CACHE.clear()
+        return
+    ws_str = str(workspace_id)
+    for key in [k for k in _OVERVIEW_CACHE if k[0] == ws_str]:
+        _OVERVIEW_CACHE.pop(key, None)
 
 # One state for every piece of work, in the order a piece moves through them.
 STATES = ("not_ready", "ready", "doing", "review", "you", "deploy", "done")
@@ -157,6 +174,36 @@ def _resolver(entries: list[dict[str, Any]]):
 
 
 async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any]:
+    if settings.environment != "test":
+        cache_key = (
+            str(principal.workspace.id),
+            principal.role.value,
+            tuple(sorted(principal.allowed_namespaces)),
+        )
+        hit = _OVERVIEW_CACHE.get(cache_key)
+        if hit and (time.monotonic() - hit[0]) < _OVERVIEW_TTL_SECONDS:
+            return hit[1]
+        inflight = _OVERVIEW_INFLIGHT.get(cache_key)
+        if inflight is not None and not inflight.done():
+            return await asyncio.shield(inflight)
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any]] = loop.create_future()
+        _OVERVIEW_INFLIGHT[cache_key] = fut
+        try:
+            result = await _compute_overview(session, principal)
+            _OVERVIEW_CACHE[cache_key] = (time.monotonic(), result)
+            fut.set_result(result)
+            return result
+        except BaseException as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+            raise
+        finally:
+            _OVERVIEW_INFLIGHT.pop(cache_key, None)
+    return await _compute_overview(session, principal)
+
+
+async def _compute_overview(session: AsyncSession, principal: Principal) -> dict[str, Any]:
     ws = principal.workspace.id
     now = _now()
     entries = await _directory(session, ws)
@@ -167,8 +214,16 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
 
     rows = [dict(row) for row in (await session.execute(text(
         "SELECT task_key, title, status::text AS status, priority, namespace, parent_task_key, "
-        "root_task_key, claimed_by, lease_owner, assignee, reviewed_by, review_feedback, "
-        "handoff_brief, handed_off_by, correlation, updated_at, created_at FROM collab_tasks "
+        "root_task_key, claimed_by, lease_owner, assignee, reviewed_by, "
+        "CASE WHEN review_feedback IS NOT NULL AND review_feedback <> '' THEN '1' END "
+        "AS review_feedback, "
+        "CASE WHEN handoff_brief ? 'approval' "
+        "THEN jsonb_build_object('approval', handoff_brief->'approval') END AS handoff_brief, "
+        "handed_off_by, "
+        "CASE WHEN correlation ? 'kernel_delivery' THEN jsonb_build_object('kernel_delivery', "
+        "jsonb_build_object('mode', correlation->'kernel_delivery'->>'mode', "
+        "'status', correlation->'kernel_delivery'->>'status')) END AS correlation, "
+        "updated_at, created_at FROM collab_tasks "
         "WHERE workspace_id = :ws AND (status::text = ANY(CAST(:open AS text[])) "
         "OR (status = 'DONE' AND updated_at > NOW() - INTERVAL '7 days')) "
         "ORDER BY priority DESC, updated_at DESC LIMIT 1500"),
@@ -198,12 +253,51 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
     lanes: list[dict[str, Any]] = []
     taken: set[str] = set()
 
-    # Diagrams first: their chunks are the pieces, their tasks are those chunks.
-    listed = (await diagrams.list_diagrams(session, principal))["items"]
+    # Diagrams first: load visible diagrams and all their chunks in two batch queries
+    # instead of N sequential diagrams.view() calls (~7 queries per diagram).
+    diag_rows = (await session.execute(text(
+        "SELECT id, diagram_key, title, namespace, status, updated_at FROM diagrams "
+        "WHERE workspace_id = :ws ORDER BY updated_at DESC LIMIT 200"),
+        {"ws": ws})).mappings().all()
+    listed = [
+        dict(r) for r in diag_rows
+        if principal.is_commander
+        or "*" in principal.allowed_namespaces
+        or r["namespace"] in principal.allowed_namespaces
+    ]
+    chunks_by_diag: dict[Any, list[dict[str, Any]]] = {}
+    extra_tasks: dict[str, dict[str, Any]] = {}
+    if listed:
+        dids = [entry["id"] for entry in listed]
+        raw_chunks = [dict(r) for r in (await session.execute(text(
+            "SELECT diagram_id, chunk_key, title, state, task_key, depends_on, layer, "
+            "gate, merge, ci, queue_check, submission - 'diff' AS submission "
+            "FROM diagram_chunks WHERE workspace_id = :ws "
+            "AND diagram_id = ANY(:dids) ORDER BY id"),
+            {"ws": ws, "dids": dids})).mappings().all()]
+        missing_tkeys = sorted({
+            c["task_key"] for c in raw_chunks
+            if c.get("task_key") and c["task_key"] not in by_key
+        })
+        if missing_tkeys:
+            for trow in (await session.execute(text(
+                    "SELECT task_key, status::text AS status, claimed_by, lease_owner, "
+                    "handed_off_by, updated_at, version FROM collab_tasks "
+                    "WHERE workspace_id = :ws AND task_key = ANY(CAST(:keys AS text[]))"),
+                    {"ws": ws, "keys": missing_tkeys})).mappings().all():
+                extra_tasks[trow["task_key"]] = dict(trow)
+        for c in raw_chunks:
+            tkey = c.get("task_key")
+            t_row = (by_key.get(tkey) or extra_tasks.get(tkey)) if tkey else None
+            c["status"] = diagrams.status_of(c, t_row)
+            c["task_status"] = t_row["status"] if t_row else None
+            chunks_by_diag.setdefault(c["diagram_id"], []).append(c)
+
     for entry in listed:
-        detail = await diagrams.view(session, principal, entry["diagram_key"])
+        d_chunks = chunks_by_diag.get(entry["id"], [])
+        c_by_key = {c["chunk_key"]: c for c in d_chunks}
         items = []
-        for chunk in detail["chunks"]:
+        for chunk in d_chunks:
             if chunk.get("status") == "retired":
                 continue
             row = by_key.get(chunk.get("task_key") or "")
@@ -213,9 +307,11 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
             since = ((chunk.get("submission") or {}).get("at") if state == "review"
                      else (chunk.get("merge") or {}).get("at") if state == "done"
                      else row["updated_at"] if row else entry["updated_at"])
-            waiting = [dep for dep in chunk.get("depends_on") or []
-                       if next((c for c in detail["chunks"] if c["chunk_key"] == dep), {})
-                       .get("state") != "merged"] if state == "not_ready" else []
+            waiting = (
+                [dep for dep in chunk.get("depends_on") or []
+                 if c_by_key.get(dep, {}).get("state") != "merged"]
+                if state == "not_ready" else []
+            )
             items.append(item(chunk["chunk_key"], chunk["title"], state, since, row,
                               task_key=chunk.get("task_key"), waiting_on=waiting,
                               layer=chunk.get("layer")))
@@ -368,7 +464,8 @@ async def overview(session: AsyncSession, principal: Principal) -> dict[str, Any
         "payload->'details'->>'chunk_key' AS chunk_key, "
         "COALESCE(payload->>'awaiting_deploy', payload->'details'->>'awaiting_deploy') "
         "AS awaiting_deploy, payload->>'reason' AS reason FROM timeline_streams "
-        "WHERE workspace_id = :ws AND event_type = ANY(CAST(:types AS text[])) "
+        "WHERE workspace_id = :ws AND event_type <> 'ALERT_RAISED' "
+        "AND event_type = ANY(CAST(:types AS text[])) "
         "ORDER BY created_at DESC LIMIT 40"),
         {"ws": ws, "types": list(TIMELINE_TYPES)})).mappings()]
 

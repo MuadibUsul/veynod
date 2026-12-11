@@ -151,7 +151,7 @@ _TEMPLATE_PATH = Path(__file__).with_name("templates") / "root.html"
 
 SEO_COPY = {
     "en": {
-        "title": "Veynod — Shared Blackboard & MCP Control Plane for AI Agent Teams",
+        "title": "Veynod — Agent Collaboration via Shared Blackboard & MCP Control Plane",
         "description": "Veynod is the official shared blackboard and MCP control plane for AI agent teams. Connect Claude Code, Cursor or Codex with one command: npx veynod.",
         "faq_title": "FAQ",
         "faqs": [
@@ -160,8 +160,8 @@ SEO_COPY = {
                 "They work at other layers. T3 Code and Orca help one developer run coding agents, Magpie routes models and quotas, and n8n automates workflows. Veynod is the shared board where many agents coordinate: one plan, versioned memory, task leases and human approval. Use them together.",
             ),
             (
-                "How is Veynod different from LangGraph or CrewAI?",
-                "LangGraph and CrewAI define agent graphs in code. Veynod sits outside any runtime: your existing agents connect over MCP or REST and share one board.",
+                "How is Veynod different from multi-agent orchestration frameworks like LangGraph or CrewAI?",
+                "LangGraph, CrewAI, and AutoGen are multi-agent orchestration frameworks that define agent graphs in code inside one runtime. Veynod is a runtime-agnostic MCP control plane for agent collaboration: your existing agents (or even LangGraph/CrewAI workers) connect over MCP or REST and share one board.",
             ),
             (
                 "Why not just share Markdown files or Git?",
@@ -190,8 +190,8 @@ SEO_COPY = {
         ],
     },
     "zh": {
-        "title": "Veynod — 面向 AI Agent 团队的共享黑板与 MCP 控制平面",
-        "description": "Veynod：多 Agent 团队的共享黑板与 MCP 控制平面。Claude Code、Cursor、Codex 通过 MCP 或 REST 接入，共享版本化记忆、任务租约与人工审批。",
+        "title": "Veynod — 多 Agent 协作的共享黑板与 MCP 控制平面",
+        "description": "Veynod：面向多 Agent 协作的共享黑板与 MCP 控制平面。Claude Code、Cursor、Codex、Gemini CLI 通过 MCP 或 REST 接入，共享版本化记忆、任务租约与人工审批。",
         "faq_title": "常见问题",
         "faqs": [
             (
@@ -199,8 +199,8 @@ SEO_COPY = {
                 "它们各管一层：T3 Code 和 Orca 帮一个开发者运行编程 Agent，Magpie 负责模型与额度路由，n8n 做工作流自动化。Veynod 是多个 Agent 协作的共享黑板：一张图、版本化记忆、任务租约和人工审批。可以叠加使用。",
             ),
             (
-                "Veynod 和 LangGraph、CrewAI 有什么区别？",
-                "LangGraph 和 CrewAI 在代码里定义 Agent 执行图。Veynod 不绑定运行时：现有 Agent 通过 MCP 或 REST 接入同一块黑板。",
+                "Veynod 和 LangGraph、CrewAI 等多 Agent 编排框架有什么区别？",
+                "LangGraph、CrewAI、AutoGen 是多 Agent 编排框架，在代码里定义单一运行时内的执行图。Veynod 是跨运行时的多 Agent 协作控制平面：现有 Agent（甚至 LangGraph/CrewAI 节点）通过 MCP 或 REST 接入同一块黑板。",
             ),
             (
                 "为什么不直接用 Markdown 文件或 Git 共享？",
@@ -456,6 +456,7 @@ def _footer(lang: str, has_console: bool) -> str:
                 ("快速上手" if zh else "Quickstart", "/zh/docs/quickstart/" if zh else "/docs/quickstart/"),
                 ("生态集成" if zh else "Integrations", "/zh/integrations/" if zh else "/integrations/"),
                 ("工具对比" if zh else "Compare tools", "/zh/vs/" if zh else "/vs/"),
+                ("Agent 协作边界" if zh else "Agent Collaboration Guide", "/zh/agent-collaboration/" if zh else "/agent-collaboration/"),
                 ("在线演示" if zh else "Live demo", "/demo/"),
                 ("Claude Code 与 Cursor CLI" if zh else "Claude Code & Cursor CLI", "#connect"),
                 ("MCP 端点" if zh else "MCP Endpoint", "/mcp/"),
@@ -483,6 +484,16 @@ def _footer(lang: str, has_console: bool) -> str:
                 ("English" if zh else "中文", "/" if zh else "/zh/"),
             ],
         ),
+        (
+            ("法律与支持" if zh else "Legal & Support"),
+            [
+                ("服务条款" if zh else "Terms of Service", "/zh/terms/" if zh else "/terms/"),
+                ("隐私政策" if zh else "Privacy Policy", "/zh/privacy/" if zh else "/privacy/"),
+                ("退款政策" if zh else "Refund Policy", "/zh/refunds/" if zh else "/refunds/"),
+                ("定价方案" if zh else "Pricing", "/zh/pricing/" if zh else "/pricing/"),
+                ("contact@mosiken.org", "mailto:contact@mosiken.org"),
+            ],
+        ),
     ]
     body = "".join(
         f'<div><h3>{title}</h3><nav aria-label="{html.escape(title)}">'
@@ -490,7 +501,13 @@ def _footer(lang: str, has_console: bool) -> str:
         + "</nav></div>"
         for title, links in columns
     )
-    return f'<footer><div class="wrap">{body}</div></footer>'
+    meta = (
+        '<div class="footer-meta">'
+        '<span>Mosiken LLC · 30 N Gould St Ste R, Sheridan, WY 82801, USA</span>'
+        '<span><a href="mailto:contact@mosiken.org">contact@mosiken.org</a></span>'
+        "</div>"
+    )
+    return f'<footer><div class="wrap">{body}{meta}</div></footer>'
 
 
 SITE = "https://veynod.com"
@@ -503,7 +520,6 @@ DISAMBIGUATING_DESCRIPTION = (
 # Verified official profiles only (never add an uncreated URL before it returns 200).
 ORGANIZATION_SAME_AS: tuple[str, ...] = (
     "https://github.com/veynod/veynod",
-    "https://github.com/MuadibUsul/veynod",
     "https://www.npmjs.com/package/veynod",
     "https://glama.ai/mcp/servers/veynod/veynod",
     "https://mcpservers.org/servers/veynod/veynod",
@@ -553,10 +569,13 @@ def _json_ld(lang: str, version: str) -> str:
             "disambiguatingDescription": DISAMBIGUATING_DESCRIPTION,
             "sameAs": list(ORGANIZATION_SAME_AS),
             "offers": {
-                "@type": "Offer",
-                "price": "0",
+                "@type": "AggregateOffer",
+                "lowPrice": "0",
+                "highPrice": "100",
                 "priceCurrency": "USD",
-                "description": "Free workspace available",
+                "offerCount": 4,
+                "url": f"{SITE}/pricing/",
+                "description": "Free Forever ($0), Starter ($10/mo), Pro ($20/mo), and Advanced ($100/mo) with 7-day free trial",
             },
             "featureList": [
                 "Shared versioned memory with provenance",
@@ -607,6 +626,25 @@ def render_root_page(descriptor: Mapping[str, Any], *, lang: str = "en") -> str:
         "__SWITCH_HREFLANG__": "en" if lang == "zh" else "zh-Hans",
         "__LANG_LABEL__": "EN" if lang == "zh" else "中文",
         "__DOCS_HREF__": "/zh/docs/" if lang == "zh" else "/docs/",
+        "__PRICING_HREF__": "/zh/pricing/" if lang == "zh" else "/pricing/",
+        "__CONSOLE_NAV_CTA__": (
+            '<a class="btn btn-primary console-link" href="/dashboard/">'
+            '<span class="en">Open console</span><span class="zh">打开控制台</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
+        "__CONSOLE_HERO_CTA__": (
+            '<a class="btn btn-primary btn-lg console-link" data-signup="1" href="/dashboard/">'
+            '<span class="en">Start free</span><span class="zh">免费开始</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
+        "__CONSOLE_FINAL_CTA__": (
+            '<a class="btn btn-primary btn-lg console-link" data-signup="1" href="/dashboard/">'
+            '<span class="en">Start free</span><span class="zh">免费开始</span></a>'
+            if descriptor.get("dashboard")
+            else ""
+        ),
         "__JSON_LD__": _json_ld(lang, str(descriptor.get("version", ""))),
         "__PRIMITIVES_SECTION__": _primitives_section(lang),
         "__FAQ_SECTION__": _faq_section(lang),

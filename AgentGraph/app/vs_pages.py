@@ -588,6 +588,7 @@ def _page_shell(
     zh = lang == "zh"
     home_href = "/zh/" if zh else "/"
     docs_href = "/zh/docs/quickstart/" if zh else "/docs/quickstart/"
+    pricing_href = "/zh/pricing/" if zh else "/pricing/"
     vs_href = "/zh/vs/" if zh else "/vs/"
     switch_href = en_path if zh else zh_path
     switch_label = "English" if zh else "中文"
@@ -620,7 +621,9 @@ def _page_shell(
 <meta name="twitter:title" content="{html.escape(title)}">
 <meta name="twitter:description" content="{html.escape(description)}">
 <meta name="twitter:image" content="{SITE}/og.png">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">
+<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261206">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -629,68 +632,94 @@ def _page_shell(
 <script type="application/ld+json">{ld_json}</script>
 <style>
 :root {{
-  --bg: #080a0e; --surface: #0f131a; --surface-2: #141a23;
-  --line: rgba(255,255,255,.09); --line-strong: rgba(255,255,255,.16);
-  --text: #f3f5f8; --text-2: #a9b4c4; --text-3: #6c7787;
-  --accent: #00c2ff; --accent-soft: rgba(0,194,255,.1);
+  color-scheme: light;
+  --bg: #fafafa; --surface: #ffffff; --surface-2: #190512;
+  --line: #eaeaea; --line-strong: #d4d7df;
+  --text: #1f2023; --text-2: rgba(0,0,0,.68); --text-3: #797979;
+  --accent: #7856ff; --accent-soft: #f4f3ff; --coral: #ff7557;
 }}
 * {{ box-sizing: border-box; }}
 body {{
-  margin: 0; background: var(--bg); color: var(--text);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  margin: 0;
+  background:
+    radial-gradient(60% 340px at 18% 0%, rgba(120,86,255,.12), transparent 72%),
+    radial-gradient(50% 320px at 84% 0%, rgba(255,117,87,.13), transparent 72%),
+    var(--bg);
+  color: var(--text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   line-height: 1.65; -webkit-font-smoothing: antialiased;
 }}
 a {{ color: inherit; text-decoration: none; }}
 code, pre {{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }}
-.wrap {{ max-width: 1040px; margin: 0 auto; padding: 0 24px; }}
+.wrap {{ max-width: 1080px; margin: 0 auto; padding: 0 24px; }}
 header {{
   position: sticky; top: 0; z-index: 20;
-  background: rgba(8,10,14,.86); backdrop-filter: blur(12px);
+  background: rgba(250,250,250,.84); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }}
-header .wrap {{ display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }}
-.brand {{ font-family: Poppins, Inter, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: -.02em; }}
-.nav {{ display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--text-2); }}
+header .wrap {{ display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }}
+.brand {{ font-family: Poppins, Inter, sans-serif; font-weight: 700; font-size: 20px; letter-spacing: -.03em; color: var(--text); }}
+.nav {{ display: flex; align-items: center; gap: 18px; font-size: 14px; font-weight: 500; color: var(--text-2); }}
 .nav a:hover {{ color: var(--text); }}
 .pill {{
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
-  border-radius: 999px; border: 1px solid var(--line-strong); font-size: 13px; color: var(--text);
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px;
+  border-radius: 999px; background: rgba(0,0,0,.065); border: 1px solid transparent;
+  font-size: 13px; font-weight: 500; color: var(--text); transition: background-color .2s ease;
 }}
-.pill.primary {{ background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 500; }}
-.crumb {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3); margin: 28px 0 12px; }}
+.pill:hover {{ background: rgba(0,0,0,.11); }}
+.pill.primary {{ background: var(--text); color: #fff; border-color: var(--text); font-weight: 500; }}
+.pill.primary:hover {{ background: #32343a; }}
+.crumb {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3); margin: 32px 0 12px; }}
 .crumb a:hover {{ color: var(--text); }}
-.badge {{ display: inline-block; font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 2px 10px; border-radius: 999px; }}
-h1 {{ font-size: clamp(30px, 4.4vw, 44px); line-height: 1.15; letter-spacing: -.025em; margin: 12px 0 16px; }}
-h2 {{ font-size: 22px; line-height: 1.25; letter-spacing: -.015em; margin: 40px 0 16px; }}
-.lede {{ font-size: 17px; color: var(--text-2); max-width: 78ch; margin: 0 0 28px; }}
-.cta-row {{ display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 36px; }}
-.card-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin: 24px 0; }}
+.badge {{ display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(120,86,255,.2); padding: 3px 11px; border-radius: 999px; }}
+h1 {{ font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; letter-spacing: -.03em; font-weight: 600; margin: 14px 0 16px; color: var(--text); }}
+h2 {{ font-size: 24px; line-height: 1.25; letter-spacing: -.02em; font-weight: 600; margin: 44px 0 16px; color: var(--text); }}
+.lede {{ font-size: 17px; color: var(--text-2); max-width: 74ch; margin: 0 0 28px; }}
+.cta-row {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 36px; }}
+.card-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin: 24px 0; }}
 .card {{
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px;
-  transition: border-color .15s ease;
+  background: var(--surface); border: 0; border-radius: 0; padding: 22px;
+  transition: background-color .15s ease;
 }}
-.card:hover {{ border-color: var(--line-strong); }}
-.card h3 {{ margin: 0 0 8px; font-size: 16px; }}
+.card:hover {{ background: #fcfbff; }}
+.card h3 {{ margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--text); }}
 .card p {{ margin: 0; font-size: 14px; color: var(--text-2); }}
-.table-wrap {{ overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }}
+.table-wrap {{ overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }}
 table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-th, td {{ text-align: left; vertical-align: top; padding: 14px 18px; border-bottom: 1px solid var(--line); }}
-thead th {{ font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }}
-tbody th {{ font-weight: 500; color: var(--text); width: 22%; }}
+th, td {{ text-align: left; vertical-align: top; padding: 15px 18px; border-bottom: 1px solid var(--line); }}
+thead th {{ font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; background: #fafafa; }}
+tbody th {{ font-weight: 600; color: var(--text); width: 22%; }}
 tbody td {{ color: var(--text-2); }}
-tbody td.self {{ color: var(--text); background: rgba(0,194,255,.04); }}
+tbody td.self {{ color: var(--text); background: var(--accent-soft); font-weight: 500; }}
 tbody tr:last-child > * {{ border-bottom: 0; }}
-.term {{ background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 24px 0; }}
-.term-bar {{ padding: 10px 16px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--line); }}
-.term pre {{ margin: 0; padding: 16px; font-size: 13px; overflow-x: auto; color: var(--text); }}
-.faq-item {{ border-bottom: 1px solid var(--line); padding: 16px 0; }}
-.faq-item h3 {{ margin: 0 0 6px; font-size: 16px; }}
+.term {{ background: var(--surface-2); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; overflow: hidden; margin: 24px 0; }}
+.term-bar {{ padding: 10px 16px; font-size: 12px; color: #ffbfb1; border-bottom: 1px solid rgba(255,255,255,.12); }}
+.term pre {{ margin: 0; padding: 16px; font-size: 13px; overflow-x: auto; color: #f6f4fa; }}
+.faq-item {{ border-bottom: 1px solid var(--line); padding: 18px 0; }}
+.faq-item h3 {{ margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--text); }}
 .faq-item p {{ margin: 0; font-size: 14px; color: var(--text-2); }}
-footer {{ border-top: 1px solid var(--line); margin-top: 64px; padding: 48px 0; color: var(--text-3); font-size: 13px; }}
-footer .wrap {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 28px; }}
-footer h3 {{ font-size: 12px; color: var(--text-2); margin: 0 0 12px; font-weight: 600; }}
+footer {{
+  margin-top: 72px; padding: 20px 24px 36px;
+  background: linear-gradient(135deg, #ff7557 0%, #c856ff 52%, #7856ff 100%);
+  color: rgba(255,255,255,.85); font-size: 13px;
+}}
+footer .wrap {{
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 28px;
+  padding: 40px 36px; border-radius: 24px;
+  background: linear-gradient(180deg, rgba(20,12,28,.48) 0%, rgba(10,8,16,.88) 100%);
+  backdrop-filter: blur(40px); -webkit-backdrop-filter: blur(40px);
+  border: 1px solid rgba(255,255,255,.14);
+}}
+footer h3 {{ font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: rgba(255,255,255,.58); margin: 0 0 12px; font-weight: 600; }}
 footer nav {{ display: flex; flex-direction: column; gap: 8px; }}
-footer nav a:hover {{ color: var(--text); }}
+footer nav a {{ color: rgba(255,255,255,.88); }}
+footer nav a:hover {{ color: #fff; text-decoration: underline; text-underline-offset: 3px; }}
+footer .footer-meta {{
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between;
+  gap: 12px 24px; padding-top: 20px; margin-top: 8px;
+  border-top: 1px solid rgba(255,255,255,.14); font-size: 13px; color: rgba(255,255,255,.68);
+}}
+footer .footer-meta a {{ color: rgba(255,255,255,.82); }}
 @media (max-width: 680px) {{
   .nav .hide-sm {{ display: none; }}
 }}
@@ -702,6 +731,7 @@ footer nav a:hover {{ color: var(--text); }}
     <a class="brand" href="{home_href}">Veynod</a>
     <nav class="nav" aria-label="Main navigation">
       <a class="hide-sm" href="{home_href}">{"首页" if zh else "Home"}</a>
+      <a href="{pricing_href}">{"定价" if zh else "Pricing"}</a>
       <a href="{vs_href}">{"工具对比" if zh else "Compare"}</a>
       <a href="{docs_href}">{"文档" if zh else "Docs"}</a>
       <a class="hide-sm" href="/demo/">{"在线演示" if zh else "Live demo"}</a>
@@ -744,6 +774,8 @@ def render_vs_hub(lang: str = "en", has_console: bool = True) -> str:
         f'<a class="pill primary" href="{"/zh/docs/quickstart/" if zh else "/docs/quickstart/"}">'
         f'{"快速上手 npx veynod" if zh else "Get started with npx veynod"}</a>'
         f'<a class="pill" href="/demo/">{"查看在线演示" if zh else "Live read-only demo"}</a>'
+        f'<a class="pill" href="{"/zh/agent-collaboration/" if zh else "/agent-collaboration/"}">'
+        f'{"Agent 协作 vs 编排/Harness/集群" if zh else "Agent collaboration vs. orchestration &amp; harness"}</a>'
         f"</div>"
         f'<section class="card-grid">{cards}</section>'
     )

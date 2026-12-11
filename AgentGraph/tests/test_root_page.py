@@ -61,7 +61,7 @@ def test_human_root_page_keeps_json_shape_and_marks_console_entry():
     assert '<link rel="alternate" hreflang="zh" href="https://veynod.com/zh/">' in page
     assert '<link rel="alternate" hreflang="x-default" href="https://veynod.com/">' in page
     assert (
-        "<title>Veynod — Shared Blackboard &amp; MCP Control Plane for AI Agent Teams</title>"
+        "<title>Veynod — Agent Collaboration via Shared Blackboard &amp; MCP Control Plane</title>"
         in page
     )
     assert 'property="og:site_name" content="Veynod"' in page
@@ -85,7 +85,7 @@ def test_chinese_page_has_a_physical_route_and_chinese_copy():
     assert '<html lang="zh-Hans"' in page
     assert '<link rel="canonical" href="https://veynod.com/zh/">' in page
     assert '<link rel="alternate" hreflang="zh" href="https://veynod.com/zh/">' in page
-    assert "<title>Veynod — 面向 AI Agent 团队的共享黑板与 MCP 控制平面</title>" in page
+    assert "<title>Veynod — 多 Agent 协作的共享黑板与 MCP 控制平面</title>" in page
     assert 'href="/" hreflang="en"' in page
     assert "共享黑板" in page and "MCP 控制平面" in page
     assert "Shared blackboard for agents." not in page
@@ -111,7 +111,6 @@ def test_root_structured_data_links_only_existing_brand_profiles():
     # monorepo (public) and the mcpservers.org entry, which ranks for "veynod".
     assert organization["sameAs"] == [
         "https://github.com/veynod/veynod",
-        "https://github.com/MuadibUsul/veynod",
         "https://www.npmjs.com/package/veynod",
         "https://glama.ai/mcp/servers/veynod/veynod",
         "https://mcpservers.org/servers/veynod/veynod",

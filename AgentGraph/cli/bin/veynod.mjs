@@ -34,7 +34,15 @@ import { fileURLToPath } from "node:url";
 import { AGENT_CLIENT_IDS, agentClient, detectAgentClients, wireAgentClient } from "./clients.mjs";
 import { PROVIDER_IDS, provider as providerOf } from "./providers.mjs";
 
-export const VERSION = "0.9.0";
+function readPackageVersion() {
+  try {
+    return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version || "0.10.0";
+  } catch {
+    return "0.10.0";
+  }
+}
+
+export const VERSION = readPackageVersion();
 const SEAL_INFO = Buffer.from("veynod-cli-v1");
 // DER prefix of an X25519 SubjectPublicKeyInfo; the 32 raw key bytes follow.
 const X25519_SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
@@ -1327,7 +1335,32 @@ export function manualCommand(command, args) {
 }
 
 /** Writes a service plan's files and runs its commands (or prints them for --dry-run). */
-export function applyServicePlan(plan, action, { dryRun = false } = {}) {
+/** Per-user Windows Startup folder fallback when security software blocks schtasks. */
+export function windowsStartupPath(taskName, { env = process.env, home = homedir() } = {}) {
+  const appData = env.APPDATA || join(home, "AppData", "Roaming");
+  return join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", `${taskName}.vbs`);
+}
+
+function installWindowsStartupFallback(plan, taskName, { env = process.env, home = homedir(),
+  spawner = spawn } = {}) {
+  const launcher = plan.files.find((file) => file.path.toLowerCase().endsWith(".vbs"));
+  if (!launcher) return null;
+  const target = windowsStartupPath(taskName, { env, home });
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, launcher.content);
+  try {
+    const child = spawner("wscript.exe", ["//B", "//Nologo", launcher.path], {
+      detached: true, stdio: "ignore", windowsHide: true,
+    });
+    child?.unref?.();
+  } catch {
+    // Startup folder entry is written; logon will start it even if immediate spawn is blocked.
+  }
+  return target;
+}
+
+export function applyServicePlan(plan, action, { dryRun = false, exec = execFileSync,
+  spawner = spawn, os = process.platform, env = process.env, home = homedir() } = {}) {
   if (dryRun) {
     for (const file of plan.files) print(`${bold("write")} ${file.path}\n${file.content}`);
     for (const path of plan.remove) print(`${bold("remove")} ${path}`);
@@ -1340,19 +1373,34 @@ export function applyServicePlan(plan, action, { dryRun = false } = {}) {
     writeFileSync(file.path, file.content, { mode: file.mode });
   }
   let failed = 0;
+  let startupFallback = null;
   for (const [command, ...args] of plan.commands) {
+    if (startupFallback && command === "schtasks") continue;
     try {
-      execFileSync(command, args, { stdio: action === "status" ? "inherit" : "ignore" });
+      exec(command, args, { stdio: action === "status" ? "inherit" : "ignore" });
     } catch (error) {
       // Unloading what is not loaded yet is expected on a first install.
       const benign = action === "install" && args[0] === "unload";
       if (!benign) {
-        failed += 1;
         // EPERM means the child never started: on Windows that is a local
-        // security agent refusing to let node spawn it, not a bad command. A
-        // raw "spawnSync schtasks EPERM" leaves the user with nothing to do, so
-        // say what happened and print the command to run by hand.
-        if (error.code === "EPERM" && process.platform === "win32") {
+        // security agent refusing to let node spawn schtasks. Fall back to the
+        // per-user Startup folder on install so logon autostart still works.
+        if (error.code === "EPERM" && os === "win32" && action === "install" && command === "schtasks") {
+          const tnIdx = args.indexOf("/TN");
+          const taskName = tnIdx >= 0 && args[tnIdx + 1] ? args[tnIdx + 1] : "VeynodHub";
+          try {
+            startupFallback = installWindowsStartupFallback(plan, taskName, { env, home, spawner });
+          } catch {
+            startupFallback = null;
+          }
+          if (startupFallback) {
+            process.stderr.write(`  ${violet("!")} schtasks was blocked by local security software; `
+              + `installed Startup folder fallback at ${startupFallback}\n`);
+            continue;
+          }
+        }
+        failed += 1;
+        if (error.code === "EPERM" && os === "win32") {
           process.stderr.write(`  ${red("✗")} ${command} ${args.join(" ")}: blocked before it ran `
             + "(local security software refuses to let node start it)\n");
           process.stderr.write(`      Run it yourself in cmd.exe:\n`);
@@ -1406,8 +1454,9 @@ export function computerCapabilities(options) {
 
 /** veynod up: connect this computer, wire its agents, install the hub, run the doctor. */
 async function up(options) {
-  const { doctor, doctorOk, dropRefusedKeys, installStableCopy, installationId, loadConfig, pruneStableCopies,
-    reuseIdentities, saveConfig, stableDir, storeKey, upPlan, veynodDir, withEarlierChoices } = await import("./up.mjs");
+  const { doctor, doctorOk, dropRefusedKeys, installStableCopy, installationId, isHubRunning, loadConfig,
+    pruneStableCopies, reuseIdentities, saveConfig, stableDir, stopStaleHubs, storeKey, upPlan, veynodDir,
+    withEarlierChoices } = await import("./up.mjs");
   const { installLauncher, readState } = await import("./update.mjs");
   const out = (line = "") => process.stdout.write(`${line}\n`);
   out();
@@ -1533,8 +1582,12 @@ async function up(options) {
   out();
   let serviceInstalled;
   if (options.service) {
+    // Stop any hub process still holding a revoked/previous identity so the new
+    // identity comes online immediately without manual service restarts.
+    stopStaleHubs(identities, { replaced: reused.refused || [] });
     const installed = applyServicePlan(service, "install") === 0;
-    serviceInstalled = () => installed && service.files.every((file) => existsSync(file.path));
+    serviceInstalled = () => (installed && service.files.every((file) => existsSync(file.path)))
+      || isHubRunning(loadConfig());
     if (installed && fromNpx) {
       // The version before stays for a rollback, should this one not start.
       pruneStableCopies([VERSION, readState(cliRoot).previous]);
