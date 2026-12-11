@@ -11,14 +11,19 @@ changed (once each), within a bounded size.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal, require_permission
+from app.config import get_settings
 from app.errors import ApiError, NotFound
 from app.services import events as event_service
+
+_settings = get_settings()
+_OWNER_REF_CACHE: dict[str, tuple[float, str]] = {}
 
 NAME_MAX = 64
 ITEMS_MAX = 200
@@ -31,11 +36,18 @@ async def owner_ref(session: AsyncSession, principal: Principal) -> str:
     if principal.is_human and principal.user_id is not None:
         return f"human:{principal.user_id}"
     if principal.token_cid:
+        if _settings.environment != "test":
+            hit = _OWNER_REF_CACHE.get(principal.token_cid)
+            if hit and (time.monotonic() - hit[0]) < 60.0:
+                return hit[1]
         prn = await session.scalar(
             text("SELECT principal_id FROM agent_directory WHERE :t = ANY(token_ids)"),
             {"t": principal.token_cid})
         if prn:
-            return f"agent:{prn}"
+            ref = f"agent:{prn}"
+            if _settings.environment != "test":
+                _OWNER_REF_CACHE[principal.token_cid] = (time.monotonic(), ref)
+            return ref
     return f"agent:{principal.agent_signature}"
 
 

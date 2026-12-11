@@ -648,6 +648,9 @@ async def revoke_subtrees(session: AsyncSession, tenant_id: str, token_ids: list
         await session.flush()
         await revoke_holder(session, token.workspace_id, token, reason="holder_revoked")
         revoked.append(token.canonical_id)
+    from app.auth import invalidate_principal_cache
+
+    invalidate_principal_cache()
     return revoked
 
 
@@ -723,6 +726,9 @@ async def renew_token(session: AsyncSession, principal: Principal, token_id: str
     target.expires_at = expires_at
     target.expiring_notified_at = None
     await session.commit()
+    from app.auth import invalidate_principal_cache
+
+    invalidate_principal_cache()
     return {"token_id": target.canonical_id, "expires_at": expires_at,
             "renewed_after_expiry": revived}
 
@@ -750,6 +756,9 @@ async def rotate_secret(session: AsyncSession, principal: Principal,
     target.previous_key_valid_until = now + ROTATION_GRACE
     target.api_key_hash = hash_api_key(raw)
     await session.commit()
+    from app.auth import invalidate_principal_cache
+
+    invalidate_principal_cache()
     return {"token_id": target.canonical_id, "token": raw,
             "previous_secret_valid_until": target.previous_key_valid_until,
             "note": "switch to the new secret; the old one stops working at "

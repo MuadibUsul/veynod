@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal, effective_agent, ensure_namespace, require_permission
@@ -68,8 +68,42 @@ async def _votes(
     return grouped
 
 
+async def _base_contents(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    proposals: list[DocumentProposal],
+    *,
+    include_non_pending: bool = False,
+) -> dict[tuple[str, int], str]:
+    pairs = list(
+        {
+            (p.doc_key, p.base_version)
+            for p in proposals
+            if include_non_pending or p.status == "PENDING"
+        }
+    )
+    if not pairs:
+        return {}
+    doc_keys = list({dk for dk, _ in pairs})
+    rows = (
+        await session.execute(
+            select(SharedDocument.doc_key, DocumentVersion.version, DocumentVersion.content)
+            .join(DocumentVersion, DocumentVersion.document_id == SharedDocument.id)
+            .where(
+                SharedDocument.workspace_id == workspace_id,
+                SharedDocument.doc_key.in_(doc_keys),
+                tuple_(SharedDocument.doc_key, DocumentVersion.version).in_(pairs),
+            )
+        )
+    ).all()
+    return {(doc_key, ver): content for doc_key, ver, content in rows}
+
+
 def _proposal_out(
-    proposal: DocumentProposal, votes: list[ProposalVote]
+    proposal: DocumentProposal,
+    votes: list[ProposalVote],
+    *,
+    base_content: str | None = None,
 ) -> ProposalOut:
     vote_items = [
         ProposalVoteOut(
@@ -105,6 +139,7 @@ def _proposal_out(
         votes=vote_items,
         vote_score=round(total / len(votes), 2) if votes else 0,
         vote_count=len(votes),
+        base_content=base_content,
     )
 
 
@@ -217,7 +252,7 @@ async def create_proposal(
         namespace=document.namespace,
     )
     await session.commit()
-    return _proposal_out(proposal, [])
+    return _proposal_out(proposal, [], base_content=base.content)
 
 
 async def list_proposals(
@@ -252,9 +287,14 @@ async def list_proposals(
         )
     ).scalars().all()
     votes = await _votes(session, [proposal.id for proposal in proposals])
+    bases = await _base_contents(session, principal.workspace.id, proposals)
     return ProposalListResponse(
         items=[
-            _proposal_out(proposal, votes.get(proposal.id, []))
+            _proposal_out(
+                proposal,
+                votes.get(proposal.id, []),
+                base_content=bases.get((proposal.doc_key, proposal.base_version)),
+            )
             for proposal in proposals
         ]
     )
@@ -267,7 +307,14 @@ async def get_proposal(
     proposal = await _get_proposal(session, principal.workspace.id, proposal_id)
     _ensure_reach(principal, proposal.namespace, proposal.doc_key)
     votes = (await _votes(session, [proposal.id])).get(proposal.id, [])
-    return _proposal_out(proposal, votes)
+    bases = await _base_contents(
+        session, principal.workspace.id, [proposal], include_non_pending=True
+    )
+    return _proposal_out(
+        proposal,
+        votes,
+        base_content=bases.get((proposal.doc_key, proposal.base_version)),
+    )
 
 
 async def vote_proposal(

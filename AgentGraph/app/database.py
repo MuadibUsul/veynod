@@ -297,6 +297,12 @@ _INCREMENTAL_MIGRATIONS: list[tuple[str, Path]] = [
     ("3.103.0", _MIGRATIONS_DIR / "v3_103_scheduler_due.sql"),
     ("3.104.0", _MIGRATIONS_DIR / "v3_104_state_machines.sql"),
     ("3.105.0", _MIGRATIONS_DIR / "v3_105_federation_resource_rights_arena.sql"),
+    ("3.106.0", _MIGRATIONS_DIR / "v3_106_state_guard_rls.sql"),
+    ("3.107.0", _MIGRATIONS_DIR / "v3_107_perf_indexes.sql"),
+    ("3.108.0", _MIGRATIONS_DIR / "v3_108_speed_100x.sql"),
+    ("3.109.0", _MIGRATIONS_DIR / "v3_109_paddle_billing.sql"),
+    ("3.110.0", _MIGRATIONS_DIR / "v3_110_stats_covering_index.sql"),
+    ("3.111.0", _MIGRATIONS_DIR / "v3_111_github_oauth.sql"),
 ]
 CURRENT_SCHEMA_VERSION = _INCREMENTAL_MIGRATIONS[-1][0]
 

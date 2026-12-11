@@ -21,6 +21,7 @@ from sqlalchemy import text
 
 from app.auth import Principal, resolve_principal
 from app.database import async_session_factory
+from app.errors import ApiError
 from app.services import nerve_hub as hub
 from app.services import token_tree
 from contracts.nerve_protocol import (
@@ -48,8 +49,11 @@ async def _authenticate(ws: WebSocket) -> tuple[Principal, str, str] | None:
     if not raw_key:
         return None
     async with async_session_factory() as session:
-        principal = await resolve_principal(
-            session, raw_key, agent_hint=ws.headers.get("x-agent-signature"))
+        try:
+            principal = await resolve_principal(
+                session, raw_key, agent_hint=ws.headers.get("x-agent-signature"))
+        except ApiError:
+            return None
         if principal is None:
             return None
     if agent_id:
@@ -72,6 +76,10 @@ async def _authenticate(ws: WebSocket) -> tuple[Principal, str, str] | None:
 async def ws_nerve(ws: WebSocket) -> None:
     authenticated = await _authenticate(ws)
     if authenticated is None:
+        # Accepting before sending 4401 avoids Uvicorn's pre-handshake ASGI
+        # error log and delivers the explicit CLOSE_UNAUTHORIZED code to peers
+        # so revoked clients stop tight-loop reconnecting.
+        await ws.accept()
         await ws.close(code=CLOSE_UNAUTHORIZED, reason="UNAUTHORIZED_OR_IDENTITY_MISMATCH")
         return
     principal, agent_id, host_id = authenticated

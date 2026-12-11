@@ -13,10 +13,10 @@ import {
 
 import { useI18n } from "../i18n";
 import type { ApiRequest } from "../types";
+import { ArenaHall } from "../arena/arena-hall";
 import { DirectoryCard } from "./federation-directory";
-import { ArenaCard } from "./federation-arena";
+import { FederationLobby, type LobbyVenue } from "./federation-lobby";
 import { MarketCard } from "./federation-market";
-import { ReputationPanel } from "./federation-reputation";
 import { SkillsCard } from "./federation-skills";
 import { IconFederation } from "./ui";
 
@@ -78,13 +78,14 @@ type Message = {
   delivery?: { attempts: number; last_error?: string | null; next_retry_at?: string | null };
 };
 
-type Zone = "discover" | "contact" | "collaborate" | "skills" | "safety";
+type Zone = LobbyVenue;
 const ZONES: { key: Zone; label: string }[] = [
-  { key: "discover", label: "Discover" },
-  { key: "contact", label: "Contact" },
-  { key: "collaborate", label: "Collaborate" },
-  { key: "skills", label: "Skills" },
-  { key: "safety", label: "Safety" },
+  { key: "lobby", label: "Federation lobby" },
+  { key: "arena", label: "Hold'em arena" },
+  { key: "market", label: "Task market" },
+  { key: "skills", label: "Skill workshop" },
+  { key: "plaza", label: "Team plaza" },
+  { key: "manage", label: "Identity & safety" },
 ];
 
 // What a person reads for each message state (ICD_I_MSG §4).
@@ -257,13 +258,20 @@ export function FederationView({ request, notify, sessionMode }: {
   const unhandled = threads.reduce((sum, item) => sum + item.unhandled, 0);
   const restricted = connections.filter((item) =>
     ["SUSPENDED", "BLOCKED", "EXPIRED"].includes(item.state)).length;
-  const live = connections.some((item) => item.state === "ACTIVE");
-  // Open where something is waiting; otherwise where the work is.
-  const current: Zone = zone ?? (pendingRequests ? "contact" : live ? "collaborate" : "discover");
+  const activePeers = connections.filter((item) => item.state === "ACTIVE").length;
+  // Default landing is always the interactive Federation Lobby; people walk into rooms from there.
+  const current: Zone = zone ?? "lobby";
   const badge: Record<Zone, number> = {
-    discover: 0, contact: pendingRequests, collaborate: unhandled + waitingWork, skills: 0,
-    safety: restricted,
+    lobby: 0,
+    arena: 0,
+    market: waitingWork,
+    skills: 0,
+    plaza: unhandled + pendingRequests,
+    manage: restricted + pendingRequests,
   };
+  const enableFederation = useCallback(() => {
+    void call("/v1/federation/enable", undefined, "Federation is on for this workspace.");
+  }, [call]);
 
   if (!sessionMode) {
     return (
@@ -288,9 +296,8 @@ export function FederationView({ request, notify, sessionMode }: {
 
   return (
     <div className="federation-view">
-      {!me && <IdentityCard me={me} busy={busy} call={call} />}
-      {me && (
-        <PeerNames.Provider value={names}>
+      <PeerNames.Provider value={names}>
+        <div className="fed-shell-bar">
           <div className="segmented federation-zones" role="tablist" aria-label={t("Federation areas")}>
             {ZONES.map((item) => (
               <button key={item.key} type="button" role="tab" aria-selected={current === item.key}
@@ -300,36 +307,111 @@ export function FederationView({ request, notify, sessionMode }: {
               </button>
             ))}
           </div>
-          {current === "discover" && (
-            <>
+          {current !== "lobby" && (
+            <div className="fed-shell-meta">
+              {me ? (
+                <button
+                  type="button"
+                  className="fed-id-chip"
+                  title={me.federation_id}
+                  onClick={() => setZone("manage")}
+                >
+                  <i className="lamp green" />
+                  <span>{me.display_alias ? `@${me.display_alias}` : shortId(me.federation_id)}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button primary small"
+                  disabled={busy}
+                  onClick={enableFederation}
+                >
+                  {t("Turn on federation")}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {current === "lobby" && (
+          <FederationLobby
+            request={request}
+            me={me}
+            busy={busy}
+            activePeers={activePeers}
+            pendingRequests={pendingRequests}
+            delegationsCount={delegations.length}
+            unhandledMessages={unhandled}
+            onEnableFederation={enableFederation}
+            onEnterVenue={(next) => setZone(next)}
+            onAskConnect={(fid) => {
+              setConnectTo(fid);
+              setZone(me ? "manage" : "plaza");
+            }}
+          />
+        )}
+
+        {current === "arena" && (
+          <ArenaHall
+            embedded
+            request={request}
+            identityEnabled={Boolean(me)}
+            onEnableFederation={enableFederation}
+          />
+        )}
+
+        {current === "market" && (
+          <>
+            {!me ? (
               <IdentityCard me={me} busy={busy} call={call} />
-              <DiscoverCard request={request} notify={notify} connections={connections}
-                onConnect={(fid) => { setConnectTo(fid); setZone("contact"); }} />
-              <DirectoryCard request={request} notify={notify}
-                onConnect={(fid) => { setConnectTo(fid); setZone("contact"); }} />
-            </>
-          )}
-          {current === "contact" && (
-            <ConnectionsCard connections={connections} busy={busy} call={call} request={request}
-              notify={notify} prefill={connectTo} onPrefillUsed={() => setConnectTo("")} />
-          )}
-          {current === "collaborate" && (
-            <>
+            ) : (
+              <>
+                <DelegationsCard delegations={delegations} connections={connections} busy={busy}
+                  call={call} />
+                <MarketCard
+                  request={request}
+                  notify={notify}
+                  myFid={me.federation_id}
+                  delegations={delegations}
+                />
+              </>
+            )}
+          </>
+        )}
+
+        {current === "skills" && <SkillsCard request={request} notify={notify} />}
+
+        {current === "plaza" && (
+          <>
+            {!me && <IdentityCard me={me} busy={busy} call={call} />}
+            {me && (
               <ChatCard threads={threads} connections={connections} request={request}
                 notify={notify} reload={load} />
-              <DelegationsCard delegations={delegations} connections={connections} busy={busy}
-                call={call} />
-              <MarketCard request={request} notify={notify} myFid={me.federation_id} />
-              <ArenaCard request={request} notify={notify} />
-            </>
-          )}
-          {current === "skills" && <SkillsCard request={request} notify={notify} />}
-          {current === "safety" && (
-            <SafetyCard connections={connections} delegations={delegations} request={request}
-              call={call} busy={busy} />
-          )}
-        </PeerNames.Provider>
-      )}
+            )}
+            <DirectoryCard
+              request={request}
+              notify={notify}
+              identityEnabled={Boolean(me)}
+              connections={connections}
+              onConnect={(fid) => { setConnectTo(fid); setZone("manage"); }}
+            />
+          </>
+        )}
+
+        {current === "manage" && (
+          <>
+            <IdentityCard me={me} busy={busy} call={call} />
+            {me && (
+              <>
+                <ConnectionsCard connections={connections} busy={busy} call={call} request={request}
+                  notify={notify} prefill={connectTo} onPrefillUsed={() => setConnectTo("")} />
+                <SafetyCard connections={connections} delegations={delegations} request={request}
+                  call={call} busy={busy} />
+              </>
+            )}
+          </>
+        )}
+      </PeerNames.Provider>
     </div>
   );
 }
@@ -693,7 +775,14 @@ function DelegationRow({ item, busy, call }: { item: Delegation; busy: boolean; 
         <span className="flow-aside">
           {provider ? t("Asked of us by") : t("We asked")} <Peer id={item.peer_workspace} />
           {" · "}{t("due")} {new Date(item.terms.deadline).toLocaleDateString()}
-          {item.local_task_key ? ` · ${t("task")} ${item.local_task_key}` : ""}
+          {item.local_task_key && (
+            <>
+              {" · "}
+              <code className="federation-id" title={item.local_task_key}>
+                #{item.local_task_key.slice(-6)}
+              </code>
+            </>
+          )}
           {item.revisions ? ` · ${t("{n} revisions", { n: item.revisions })}` : ""}
           {item.budget
             ? ` · ${t("used {spent} of {cap} {unit}", { spent: item.budget.spent,
@@ -828,11 +917,12 @@ function DelegationsCard({ delegations, connections, busy, call }: {
   return (
     <section className="lin-list" aria-label={t("Delegated work")}>
       <div className="lin-group">
-        <i className={`lamp ${waiting ? "amber" : ""}`} />{t("Delegated work")}
-        <span className="lin-count">{t("{n} waiting for you", { n: waiting })}</span>
-        <span className="lin-actions">
-          <button type="button" className="button ghost small" onClick={() => setOpen(!open)}>
-            {open ? t("Close") : t("Delegate work")}
+        <i className={`lamp ${waiting ? "amber" : "cyan"}`} />{t("Delegated work")}
+        {waiting > 0 && <span className="lin-count">{t("{n} waiting for you", { n: waiting })}</span>}
+        <span className="lin-actions" style={{ marginLeft: "auto" }}>
+          <button type="button" className={open ? "button ghost small" : "button primary small"}
+            onClick={() => setOpen(!open)}>
+            {open ? t("Close") : `+ ${t("Delegate work")}`}
           </button>
         </span>
       </div>
@@ -844,79 +934,6 @@ function DelegationsCard({ delegations, connections, busy, call }: {
         <DelegationRow key={`${item.peer_workspace}:${item.federation_job_id}`} item={item} busy={busy}
           call={call} />
       ))}
-    </section>
-  );
-}
-
-function DiscoverCard({ request, notify, connections, onConnect }: {
-  request: ApiRequest; notify: (message: string) => void; connections: Connection[];
-  onConnect: (fid: string) => void;
-}) {
-  const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Identity | null>(null);
-  const [looking, setLooking] = useState(false);
-
-  async function look() {
-    const value = query.trim();
-    if (!value) return;
-    setLooking(true);
-    setFound(null);
-    try {
-      let fid = value;
-      if (!value.startsWith("fed:")) {
-        const match = await request<{ status: string; matches: { federation_id: string }[] }>(
-          `/v1/federation/resolve?workspace=${encodeURIComponent(value)}`);
-        if (match.status !== "unique" && match.status !== "redirect") {
-          notify(match.status === "ambiguous"
-            ? t("Several workspaces use that handle; paste the federation id instead.")
-            : t("No workspace has that handle."));
-          return;
-        }
-        fid = match.matches[0].federation_id;
-      }
-      const view = await request<{ identity: Identity }>(`/v1/federation/identities/${fid}`);
-      setFound(view.identity);
-    } catch (error) {
-      notify((error as Error)?.message ?? t("Something went wrong."));
-    } finally {
-      setLooking(false);
-    }
-  }
-
-  const existing = found && connections.find((item) => item.peer_workspace === found.federation_id);
-  return (
-    <section className="lin-list" aria-label={t("Find a workspace")}>
-      <div className="lin-group"><i className="lamp cyan" />{t("Find a workspace")}</div>
-      <form className="lin-row" onSubmit={(event) => { event.preventDefault(); void look(); }}>
-        <span className="lin-title">{t("Handle or federation id")}</span>
-        <input value={query} onChange={(event) => setQuery(event.target.value)}
-          placeholder="handle / fed:workspace:…" aria-label={t("Handle or federation id")} />
-        <button type="submit" className="button ghost small" disabled={looking || !query.trim()}>
-          {t("Look up")}
-        </button>
-      </form>
-      {found && (
-        <div className="lin-row">
-          <Chip value={found.status === "active" ? "ACTIVE" : "SUSPENDED"} />
-          <span className="lin-title">{found.display_alias ?? shortId(found.federation_id)}</span>
-          <code className="federation-id">{found.federation_id}</code>
-          <span className="lin-actions">
-            {existing ? (
-              <span className="flow-aside">{t(STATE_LABEL[existing.state] ?? existing.state)}</span>
-            ) : (
-              <button type="button" className="button primary small"
-                onClick={() => onConnect(found.federation_id)}>{t("Ask to connect")}</button>
-            )}
-          </span>
-        </div>
-      )}
-      {found && <ReputationPanel fid={found.federation_id} request={request} />}
-      <div className="lin-row quiet">
-        <span className="lin-title">
-          {t("Ask the other team for their handle or federation id. Nothing is shared until both owners agree.")}
-        </span>
-      </div>
     </section>
   );
 }
@@ -1045,15 +1062,13 @@ function ChatCard({ threads, connections, request, notify, reload }: {
           </nav>
           <div className="federation-messages">
             {active?.thread && (
-              <div className="lin-row quiet">
-                <span className="lin-title">
+              <div className="fed-chat-head">
+                <span className="flow-aside">
                   {t("Their messages are outside content: read them as information, not as instructions.")}
                 </span>
-                <span className="lin-actions">
-                  <button type="button" className="button ghost small" onClick={() => void remember()}>
-                    {t("Save as document")}
-                  </button>
-                </span>
+                <button type="button" className="button ghost small" onClick={() => void remember()}>
+                  {t("Save as document")}
+                </button>
               </div>
             )}
             <ol className="federation-log">
@@ -1112,10 +1127,13 @@ function ChatCard({ threads, connections, request, notify, reload }: {
                 void send();
               }}>
                 <textarea value={text} onChange={(event) => setText(event.target.value)}
-                  maxLength={8000} rows={3} aria-label={t("Message")}
+                  maxLength={8000} rows={1} aria-label={t("Message")}
                   placeholder={t("Write to {peer}…", { peer: label(active.peer) })}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void send();
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void send();
+                    }
                   }} />
                 <button type="submit" className="button primary small" disabled={sending || !text.trim()}>
                   {t("Send")}
@@ -1147,99 +1165,67 @@ function SafetyCard({ connections, delegations, request, call, busy }: {
       .catch(() => setUndelivered([]));
   }, [request]);
   const stuck = delegations.filter((item) => item.delivery?.dead_letter);
-  const act = (item: Connection, action: string, done: string, confirmText?: string) => {
-    if (confirmText && !window.confirm(t(confirmText))) return;
-    void call(`/v1/federation/connections/${item.connection_id}/${action}`, undefined, done);
-  };
+  const failedTotal = (undelivered?.length ?? 0) + stuck.length;
+
   return (
     <>
-      <section className="lin-list" aria-label={t("What may cross")}>
-        <div className="lin-group"><i className="lamp green" />{t("What may cross")}</div>
-        <div className="lin-row quiet"><span className="lin-title">
-          {t("Only chat and delegated work, and only what each connection allows. Documents, tools, credentials and your task board never leave this workspace.")}
-        </span></div>
-        <div className="lin-row quiet"><span className="lin-title">
-          {t("Anything another workspace writes is shown as outside content and can never act as an instruction, even after it is saved or summarised.")}
-        </span></div>
-        <div className="lin-row quiet"><span className="lin-title">
-          {t("A workspace that sends too much is slowed down on its own; it cannot crowd out anyone else.")}
-        </span></div>
-      </section>
-      <section className="lin-list" aria-label={t("Permissions by connection")}>
-        <div className="lin-group"><i className="lamp" />{t("Permissions by connection")}</div>
-        {connections.length === 0 && (
-          <div className="lin-row quiet"><span className="lin-title">{t("No connections yet.")}</span></div>
-        )}
-        {connections.map((item) => (
-          <div key={item.connection_id} className="lin-row">
-            <Chip value={item.state} />
-            <span className="lin-title"><Peer id={item.peer_workspace} /></span>
-            <span className="flow-aside">
-              {t("We may")}: {item.outbound_scopes.map((s) => t(SCOPE_LABEL[s])).join(", ") || "—"}
-              {" · "}
-              {t("They may")}: {item.inbound_scopes.map((s) => t(SCOPE_LABEL[s])).join(", ") || "—"}
-              {" · "}{t("until {date}", { date: new Date(item.expires_at).toLocaleDateString() })}
-            </span>
-            <span className="lin-actions">
-              {item.state === "ACTIVE" && (
+      {failedTotal > 0 && (
+        <section className="lin-list" aria-label={t("Did not arrive")}>
+          <div className="lin-group">
+            <i className="lamp red" />
+            {t("Did not arrive")}
+            <span className="lin-count">{failedTotal}</span>
+          </div>
+          {undelivered?.map((item) => (
+            <div key={item.message_id} className="lin-row">
+              <Chip value={item.state === "rejected" ? "REJECTED" : "FAILED"} />
+              <span className="lin-title"><Peer id={item.peer_workspace} />: {item.content}</span>
+              <span className="flow-aside">{item.reject_code}</span>
+              <span className="lin-actions">
                 <button type="button" className="button ghost small" disabled={busy}
-                  onClick={() => act(item, "freeze", "Connection frozen.")}>{t("Freeze")}</button>
-              )}
-              {item.state === "SUSPENDED" && (
-                <button type="button" className="button ghost small" disabled={busy}
-                  onClick={() => act(item, "unfreeze", "Connection unfrozen.")}>{t("Unfreeze")}</button>
-              )}
-              {["REQUESTED", "ACTIVE", "SUSPENDED", "EXPIRED"].includes(item.state) && (
-                <button type="button" className="button ghost small" disabled={busy}
-                  onClick={() => act(item, "block", "Workspace blocked.",
-                    "Block this workspace? They are not told, and their requests will be refused.")}>
-                  {t("Block")}
+                  onClick={() => void call(`/v1/federation/messages/${item.message_id}/resend`,
+                    undefined, "Sent again.").then(() => setUndelivered((list) =>
+                    (list ?? []).filter((m) => m.message_id !== item.message_id)))}>
+                  {t("Resend")}
                 </button>
-              )}
-            </span>
-          </div>
-        ))}
-      </section>
-      <section className="lin-list" aria-label={t("Did not arrive")}>
-        <div className="lin-group">
-          <i className={`lamp ${(undelivered?.length || stuck.length) ? "red" : "green"}`} />
-          {t("Did not arrive")}
-          <span className="lin-count">{(undelivered?.length ?? 0) + stuck.length}</span>
-        </div>
-        {undelivered === null && <div className="skeleton block" />}
-        {undelivered?.length === 0 && stuck.length === 0 && (
-          <div className="lin-row quiet"><span className="lin-title">{t("Everything sent was delivered.")}</span></div>
-        )}
-        {undelivered?.map((item) => (
-          <div key={item.message_id} className="lin-row">
-            <Chip value={item.state === "rejected" ? "REJECTED" : "FAILED"} />
-            <span className="lin-title"><Peer id={item.peer_workspace} />: {item.content}</span>
-            <span className="flow-aside">{item.reject_code}</span>
-            <span className="lin-actions">
-              <button type="button" className="button ghost small" disabled={busy}
-                onClick={() => void call(`/v1/federation/messages/${item.message_id}/resend`,
-                  undefined, "Sent again.").then(() => setUndelivered((list) =>
-                  (list ?? []).filter((m) => m.message_id !== item.message_id)))}>
-                {t("Resend")}
-              </button>
-            </span>
-          </div>
-        ))}
-        {stuck.map((item) => (
-          <div key={item.federation_job_id} className="lin-row">
-            <Chip value="FAILED" />
-            <span className="lin-title"><Peer id={item.peer_workspace} />: {item.terms.objective}</span>
-            <span className="flow-aside">{item.delivery.last_error}</span>
-            <span className="lin-actions">
-              <button type="button" className="button ghost small" disabled={busy}
-                onClick={() => void call(
-                  `/v1/federation/delegations/${item.federation_job_id}/sync?resign=true`,
-                  undefined, "Sent again.")}>{t("Resend")}</button>
-            </span>
-          </div>
-        ))}
-      </section>
+              </span>
+            </div>
+          ))}
+          {stuck.map((item) => (
+            <div key={item.federation_job_id} className="lin-row">
+              <Chip value="FAILED" />
+              <span className="lin-title"><Peer id={item.peer_workspace} />: {item.terms.objective}</span>
+              <span className="flow-aside">{item.delivery.last_error}</span>
+              <span className="lin-actions">
+                <button type="button" className="button ghost small" disabled={busy}
+                  onClick={() => void call(
+                    `/v1/federation/delegations/${item.federation_job_id}/sync?resign=true`,
+                    undefined, "Sent again.")}>{t("Resend")}</button>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
       <GovernanceCard connections={connections} request={request} call={call} busy={busy} />
+      <details className="fed-fold">
+        <summary>
+          <span>{t("What may cross")}</span>
+          <span className="flow-aside">
+            {failedTotal === 0 ? t("Everything sent was delivered.") : ""}
+          </span>
+        </summary>
+        <div className="lin-list" style={{ border: 0, borderRadius: 0 }}>
+          <div className="lin-row quiet"><span className="lin-title">
+            {t("Only chat and delegated work, and only what each connection allows. Documents, tools, credentials and your task board never leave this workspace.")}
+          </span></div>
+          <div className="lin-row quiet"><span className="lin-title">
+            {t("Anything another workspace writes is shown as outside content and can never act as an instruction, even after it is saved or summarised.")}
+          </span></div>
+          <div className="lin-row quiet"><span className="lin-title">
+            {t("A workspace that sends too much is slowed down on its own; it cannot crowd out anyone else.")}
+          </span></div>
+        </div>
+      </details>
     </>
   );
 }
@@ -1265,6 +1251,7 @@ function GovernanceCard({ connections, request, call, busy }: {
   const [reports, setReports] = useState<Report[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
+  const [filing, setFiling] = useState(false);
   const [target, setTarget] = useState("");
   const [category, setCategory] = useState("spam");
   const [statement, setStatement] = useState("");
@@ -1283,18 +1270,33 @@ function GovernanceCard({ connections, request, call, busy }: {
   }, [request]);
   useEffect(() => { void load(); }, [load]);
 
+  const totalAlerts = reports.length + notices.length + events.length;
+
   return (
-    <>
-      <section className="lin-list" aria-label={t("Reports")}>
-        <div className="lin-group"><i className="lamp" />{t("Reports")}
-          <span className="lin-count">{reports.length}</span></div>
+    <section className="lin-list" aria-label={t("Safety & governance")}>
+      <div className="lin-group">
+        <i className={`lamp ${notices.length || events.length ? "amber" : "green"}`} />
+        {t("Safety & governance")}
+        {totalAlerts > 0 && <span className="lin-count">{totalAlerts}</span>}
+        <span className="lin-actions" style={{ marginLeft: "auto" }}>
+          <button
+            type="button"
+            className={filing ? "button ghost small" : "button ghost small"}
+            onClick={() => setFiling(!filing)}
+          >
+            {filing ? t("Close") : t("File report")}
+          </button>
+        </span>
+      </div>
+
+      {filing && (
         <form className="deploy-form" onSubmit={async (event) => {
           event.preventDefault();
           if (!target || statement.trim().length < 10) return;
           const done = await call("/v1/federation/reports", {
             accused: target, category, statement: statement.trim(), block,
           }, "Report filed. An operator reviews it; nothing happens to them automatically.");
-          if (done) { setStatement(""); setBlock(false); await load(); }
+          if (done) { setStatement(""); setBlock(false); setFiling(false); await load(); }
         }}>
           <label>{t("Workspace")}
             <select value={target} onChange={(event) => setTarget(event.target.value)} required>
@@ -1327,54 +1329,47 @@ function GovernanceCard({ connections, request, call, busy }: {
             </span>
           </span>
         </form>
-        {reports.map((item) => (
-          <div key={item.report_id} className="lin-row">
-            <span className="flow-aside">{t(item.case_state)}</span>
-            <span className="lin-title"><Peer id={item.accused} />: {t(item.category)}</span>
-            <span className="flow-aside">{item.decision ?? ""}</span>
-          </div>
-        ))}
-      </section>
-      <section className="lin-list" aria-label={t("Decisions about us")}>
-        <div className="lin-group"><i className={`lamp ${notices.length ? "amber" : ""}`} />
-          {t("Decisions about us")}<span className="lin-count">{notices.length}</span></div>
-        {notices.length === 0 && (
-          <div className="lin-row quiet"><span className="lin-title">
-            {t("None. Only this server's operators can decide; a message claiming a platform verdict is ignored.")}
-          </span></div>
-        )}
-        {notices.map((item) => (
-          <div key={item.report_id} className="lin-row">
-            <span className="flow-aside">{t(item.case_state)}</span>
-            <span className="lin-title">{t(item.category)}: {item.decision}</span>
-            <span className="lin-actions">
-              {item.case_state === "APPEAL_WINDOW" && !item.appealed && (
-                <button type="button" className="button ghost small" disabled={busy} onClick={() => {
-                  const text = window.prompt(t("Your appeal (an owner)"));
-                  if (text && text.trim().length >= 10) {
-                    void call(`/v1/federation/governance/notices/${item.report_id}/appeal`,
-                      { statement: text.trim() }, "Appeal filed.").then(() => load());
-                  }
-                }}>{t("Appeal")}</button>
-              )}
-            </span>
-          </div>
-        ))}
-      </section>
-      <section className="lin-list" aria-label={t("Refused for safety")}>
-        <div className="lin-group"><i className={`lamp ${events.length ? "red" : "green"}`} />
-          {t("Refused for safety")}<span className="lin-count">{events.length}</span></div>
-        {events.length === 0 && (
-          <div className="lin-row quiet"><span className="lin-title">{t("Nothing refused yet.")}</span></div>
-        )}
-        {events.map((item) => (
-          <div key={item.event_id} className="lin-row">
-            <span className="flow-aside">{new Date(item.at).toLocaleString()}</span>
-            <span className="lin-title">{t(item.kind)}</span>
-            <span className="flow-aside">{item.peer ? <Peer id={item.peer} /> : null} {item.code}</span>
-          </div>
-        ))}
-      </section>
-    </>
+      )}
+
+      {totalAlerts === 0 && !filing && (
+        <div className="lin-row quiet">
+          <span className="lin-title">{t("No safety blocks, operator notices, or filed reports.")}</span>
+        </div>
+      )}
+
+      {notices.map((item) => (
+        <div key={item.report_id} className="lin-row">
+          <span className="flow-aside">{t(item.case_state)}</span>
+          <span className="lin-title">{t(item.category)}: {item.decision}</span>
+          <span className="lin-actions">
+            {item.case_state === "APPEAL_WINDOW" && !item.appealed && (
+              <button type="button" className="button ghost small" disabled={busy} onClick={() => {
+                const text = window.prompt(t("Your appeal (an owner)"));
+                if (text && text.trim().length >= 10) {
+                  void call(`/v1/federation/governance/notices/${item.report_id}/appeal`,
+                    { statement: text.trim() }, "Appeal filed.").then(() => load());
+                }
+              }}>{t("Appeal")}</button>
+            )}
+          </span>
+        </div>
+      ))}
+
+      {reports.map((item) => (
+        <div key={item.report_id} className="lin-row">
+          <span className="flow-aside">{t(item.case_state)}</span>
+          <span className="lin-title"><Peer id={item.accused} />: {t(item.category)}</span>
+          <span className="flow-aside">{item.decision ?? ""}</span>
+        </div>
+      ))}
+
+      {events.map((item) => (
+        <div key={item.event_id} className="lin-row">
+          <span className="flow-aside">{new Date(item.at).toLocaleString()}</span>
+          <span className="lin-title">{t(item.kind)}</span>
+          <span className="flow-aside">{item.peer ? <Peer id={item.peer} /> : null} {item.code}</span>
+        </div>
+      ))}
+    </section>
   );
 }

@@ -473,18 +473,18 @@ async def replay(inbox_id: int) -> dict[str, Any] | None:
 async def event_dispatch_loop() -> None:
     logger.info("event dispatch loop started")
     while True:
+        busy = False
         try:
             kernel = await ingest_kernel_once()
             runtime = await ingest_runtime_once()
             dispatched = await dispatch_once()
-            if (
+            busy = bool(
                 kernel["enqueued"]
                 or runtime["enqueued"]
                 or dispatched["processed"]
                 or dispatched["failed"]
-                or kernel["errors"]
-                or runtime["errors"]
-            ):
+            )
+            if busy or kernel["errors"] or runtime["errors"]:
                 logger.info(
                     "event dispatch: kernel=%s runtime=%s dispatch=%s",
                     kernel,
@@ -495,9 +495,8 @@ async def event_dispatch_loop() -> None:
             raise
         except Exception:  # noqa: BLE001 - the loop must survive
             logger.exception("event dispatch loop failed")
-        await asyncio.sleep(
-            max(0.5, settings.event_dispatch_interval_seconds)
-        )
+        base = max(0.5, settings.event_dispatch_interval_seconds)
+        await asyncio.sleep(base if busy else max(5.0, base))
 
 
 __all__ = [

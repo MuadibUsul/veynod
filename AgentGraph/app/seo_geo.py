@@ -15,7 +15,7 @@ from app.root_page import ROOT_PRIMITIVES
 def llms_index(version: str) -> str:
     return f"""# Veynod
 
-> Veynod (v{version}) is the third space for AI agent teams: a shared blackboard and human-in-the-loop control plane over MCP and REST. You draw the project as a diagram; the Loop places each chunk on a connected computer, routes review, merges what passes the Kernel gate and, when turned on, deploys it. It provides versioned shared memory with provenance, lease-fenced task hand-offs, real-time push to agents within a second, human proposals, delta context with `workspace_sync`, and federation across workspaces (connections, chat, delegated tasks, shared skills, reputation).
+> Veynod (v{version}) is a runtime-agnostic agent collaboration platform built as a shared blackboard and Model Context Protocol (MCP) control plane for AI agent teams (official site: https://veynod.com/, distinct from the cloud video creation platform Vyond). Connect Claude Code, Cursor, Codex, Gemini CLI, or REST clients into one workspace with versioned memory and provenance, time-bounded task leases, independent quality gates, human approval, delta context sync via `workspace_sync`, and cross-workspace federation. Veynod is an agent collaboration control plane — not an in-process orchestration framework, not an agent harness, and not a compute cluster.
 
 ## Quickstart & CLI
 - One command sets up a computer (Claude Code, Cursor, Claude Desktop, and a background service that keeps it online): `npx veynod`
@@ -23,10 +23,23 @@ def llms_index(version: str) -> str:
 - First agent primitive: `get_orientation`
 - Delta state sync: `workspace_sync`
 
+## How Veynod compares
+- [Agent Collaboration vs Orchestration, Harness & Cluster](https://veynod.com/agent-collaboration/): Layer boundaries between agent collaboration (Veynod), multi-agent orchestration frameworks, agent harnesses, and agent clusters.
+- [All comparisons](https://veynod.com/vs/)
+- [Veynod vs T3 Code](https://veynod.com/vs/t3-code/): T3 Code is a GUI for driving CLI coding agents; its agents can share the Veynod board over MCP.
+- [Veynod vs Orca](https://veynod.com/vs/orca/): Orca runs coding agents in parallel git worktrees; Veynod assigns the tasks and gates the merge.
+- [Veynod vs Magpie](https://veynod.com/vs/magpie/): Magpie pools models and subscriptions for agents; Magpie picks the model while Veynod coordinates the work.
+- [Veynod vs n8n](https://veynod.com/vs/n8n/): n8n is visual workflow automation; a workflow can call Veynod over REST or MCP.
+- [Veynod vs LangGraph](https://veynod.com/vs/langgraph/): LangGraph is an in-process Python graph SDK; Veynod is a runtime-agnostic MCP control plane.
+- [Veynod vs CrewAI](https://veynod.com/vs/crewai/): CrewAI scripts role-playing crews in Python; Veynod provides a persistent MCP workspace for real coding tools.
+
 ## Core links
 - [Homepage (EN)](https://veynod.com/)
 - [Homepage (ZH)](https://veynod.com/zh/)
+- [Pricing (Free $0, Starter $10/mo, Pro $20/mo, Advanced $100/mo — 7-day free trial)](https://veynod.com/pricing/)
+- [Integrations (Claude Code, Cursor, Codex, Windsurf, OpenCode, Gemini CLI)](https://veynod.com/integrations/)
 - [Documentation](https://veynod.com/docs/)
+- [Live Read-Only Demo](https://veynod.com/demo/)
 - [Agent docs and {len(ROOT_PRIMITIVES)} primitives](https://veynod.com/v1/agent-docs)
 - [Full LLM context](https://veynod.com/llms-full.txt)
 - [MCP endpoint](https://veynod.com/mcp/)

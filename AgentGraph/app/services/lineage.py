@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import datetime
 from typing import Any
 
@@ -18,10 +19,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import PERMISSIONS, SCOPE_PERMISSIONS, AuthKind, Principal, RoleScope
+from app.config import get_settings
 from app.database import async_session_factory
 from app.errors import Forbidden, NotFound
 from app.models import AgentToken, DocumentVersion, GrantSnapshot, HumanUser, Workspace
 from app.stamp_context import current_stamp, set_current_stamp
+
+_settings = get_settings()
+_STAMP_CACHE_TTL = 15.0
+_STAMP_CACHE: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
 
 ADMIN_STAMP: dict[str, Any] = {
     "kind": "admin",
@@ -266,6 +272,28 @@ async def _ensure_snapshot_id(principal: Principal) -> str | None:
 
 
 async def stamp_for(principal: Principal) -> dict[str, Any]:
+    if principal.auth_kind is AuthKind.HUMAN_ADMIN:
+        return dict(ADMIN_STAMP)
+    if _settings.environment != "test":
+        cache_key = (
+            principal.auth_kind.value,
+            str(principal.workspace.id),
+            str(principal.token_id or ""),
+            str(principal.user_id or ""),
+            principal.agent_signature,
+        )
+        hit = _STAMP_CACHE.get(cache_key)
+        if hit and (time.monotonic() - hit[0]) < _STAMP_CACHE_TTL:
+            return dict(hit[1])
+        computed = await _compute_stamp_for(principal)
+        if len(_STAMP_CACHE) > 2048:
+            _STAMP_CACHE.clear()
+        _STAMP_CACHE[cache_key] = (time.monotonic(), computed)
+        return dict(computed)
+    return await _compute_stamp_for(principal)
+
+
+async def _compute_stamp_for(principal: Principal) -> dict[str, Any]:
     workspace = principal.workspace
     if principal.auth_kind is AuthKind.HUMAN_ADMIN:
         return dict(ADMIN_STAMP)

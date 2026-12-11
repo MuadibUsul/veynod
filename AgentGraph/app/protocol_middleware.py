@@ -27,9 +27,9 @@ logger = logging.getLogger("agentgraph.protocol")
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 # Auth endpoints mint credentials; never persist their responses. Admin calls
 # act across tenants and are not scoped to one tenant's idempotency records.
-_IDEMPOTENCY_EXCLUDED_PREFIXES = ("/v1/auth/", "/v1/admin/")
+_IDEMPOTENCY_EXCLUDED_PREFIXES = ("/v1/auth/", "/v1/admin/", "/v1/billing/")
 # Admin routes name tenants explicitly in the path (PRD AG-ID-07 point 3).
-_TENANT_CHECK_EXCLUDED_PREFIXES = ("/v1/admin/",)
+_TENANT_CHECK_EXCLUDED_PREFIXES = ("/v1/admin/", "/v1/billing/")
 _TENANT_HEADERS = ("tenant-id", "x-tenant-id", "agentgraph-tenant")
 _MAX_INSPECTED_BODY = 8 * 1024 * 1024
 

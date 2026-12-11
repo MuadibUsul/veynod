@@ -21,7 +21,13 @@ veynod.com {
 	}
 
 	handle {
-		encode gzip
-		reverse_proxy 127.0.0.1:8000
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				# Shorter than uvicorn's --timeout-keep-alive (75s) so Caddy
+				# closes idle connections first and never hits 502 RST on POST /mcp/.
+				keepalive 30s
+			}
+		}
 	}
 }

@@ -969,12 +969,12 @@ class AgentTokenUpdateRequest(StrictModel):
 
 class CreateWorkspaceRequest(StrictModel):
     name: str = Field(min_length=1, max_length=128)
-    tier: Literal["free", "developer_5usd", "pro"] = "developer_5usd"
+    tier: Literal["free", "starter", "developer_5usd", "pro", "advanced"] = "developer_5usd"
 
 
 class UpdateWorkspaceRequest(StrictModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
-    tier: Literal["free", "developer_5usd", "pro"] | None = None
+    tier: Literal["free", "starter", "developer_5usd", "pro", "advanced"] | None = None
 
     @model_validator(mode="after")
     def _at_least_one(self) -> UpdateWorkspaceRequest:
@@ -2448,6 +2448,7 @@ class ProposalOut(BaseModel):
     votes: list[ProposalVoteOut] = Field(default_factory=list)
     vote_score: float = 0
     vote_count: int = 0
+    base_content: str | None = None
 
 
 class ProposalListResponse(BaseModel):
@@ -2603,6 +2604,18 @@ class GoogleLinkRequest(StrictModel):
     credential: str = Field(min_length=20, max_length=16_384)
 
 
+class GitHubLoginRequest(StrictModel):
+    code: str = Field(min_length=4, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=512)
+    display_name: str | None = Field(default=None, max_length=128)
+    workspace_name: str | None = Field(default=None, max_length=128)
+
+
+class GitHubLinkRequest(StrictModel):
+    code: str = Field(min_length=4, max_length=512)
+    redirect_uri: str | None = Field(default=None, max_length=512)
+
+
 class PasswordChangeRequest(StrictModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=8, max_length=256)
@@ -2614,6 +2627,8 @@ class AuthConfigResponse(BaseModel):
     signup_enabled: bool
     google_enabled: bool
     google_client_id: str | None = None
+    github_enabled: bool = False
+    github_client_id: str | None = None
 
 
 class HumanSessionOut(BaseModel):

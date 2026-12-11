@@ -13,10 +13,12 @@ import json
 from functools import lru_cache
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 router = APIRouter(include_in_schema=False)
+# Chinese docs as plain HTML, for deployments without the Chinese export.
+zh_router = APIRouter(include_in_schema=False)
 
 
 @lru_cache(maxsize=1)
@@ -89,6 +91,11 @@ def _errors(errors: dict[str, Any]) -> str:
             f"<tbody>{rows}</tbody></table>")
 
 
+def _path(slug: str, lang: str) -> str:
+    prefix = "/zh/docs/" if lang == "zh" else "/docs/"
+    return prefix if slug == "introduction" else f"{prefix}{slug}/"
+
+
 def _render(slug: str, lang: str) -> str:
     site = _site()
     page = site["pages"][slug]
@@ -100,7 +107,7 @@ def _render(slug: str, lang: str) -> str:
 
     def nav_item(item: dict[str, Any]) -> str:
         marker = current if item["slug"] == slug else ""
-        return (f'<li><a href="/docs/{_e(item["slug"])}/?lang={lang}"{marker}>'
+        return (f'<li><a href="{_e(_path(item["slug"], lang))}"{marker}>'
                 f'{_e(_t(item["title"], lang))}</a></li>')
 
     nav = "".join(
@@ -118,13 +125,15 @@ def _render(slug: str, lang: str) -> str:
     switch = "中文" if lang == "en" else "English"
     html_lang = "zh-CN" if lang == "zh" else "en"
     base_url = site["base_url"]
-    canonical = (f"{base_url}/docs/" if slug == "introduction"
-                 else f"{base_url}/docs/{slug}/")
-    description = _t(page["summary"], "en")
-    headline = f"{title} · Veynod Docs"
+    canonical = f"{base_url}{_path(slug, lang)}"
+    seo = page.get("seo") or {}
+    headline = _t(seo.get("title"), lang) or f"{title} · Veynod Docs"
+    description = _t(seo.get("description"), lang) or _t(page["summary"], lang)
     breadcrumb = [
-        {"@type": "ListItem", "position": 1, "name": "Veynod", "item": f"{base_url}/"},
-        {"@type": "ListItem", "position": 2, "name": "Docs", "item": f"{base_url}/docs/"},
+        {"@type": "ListItem", "position": 1, "name": "Veynod",
+         "item": f"{base_url}/zh/" if lang == "zh" else f"{base_url}/"},
+        {"@type": "ListItem", "position": 2, "name": "文档" if lang == "zh" else "Docs",
+         "item": f"{base_url}{_path('introduction', lang)}"},
     ]
     if slug != "introduction":
         breadcrumb.append(
@@ -137,20 +146,27 @@ def _render(slug: str, lang: str) -> str:
                 {
                     "@type": "TechArticle",
                     "@id": f"{canonical}#article",
-                    "headline": title,
+                    "headline": headline,
                     "description": description,
                     "url": canonical,
+                    "inLanguage": "zh-Hans" if lang == "zh" else "en",
                     "mainEntityOfPage": {"@type": "WebPage", "@id": canonical},
-                    "dateModified": "2026-10-25",
+                    "dateModified": "2026-11-25",
                     "isPartOf": {
                         "@type": "WebSite",
-                        "name": "Veynod Docs",
-                        "url": f"{base_url}/docs/",
+                        "@id": f"{base_url}/#website",
+                        "name": "Veynod",
+                        "url": f"{base_url}/",
                     },
                     "publisher": {
                         "@type": "Organization",
+                        "@id": f"{base_url}/#organization",
                         "name": "Veynod",
-                        "url": base_url,
+                        "url": f"{base_url}/",
+                        "logo": {
+                            "@type": "ImageObject",
+                            "url": f"{base_url}/apple-touch-icon.png",
+                        },
                     },
                 },
                 {
@@ -162,6 +178,7 @@ def _render(slug: str, lang: str) -> str:
         },
         ensure_ascii=False,
     ).replace("</", "<\\/")
+    switch_href = _path(slug, other)
     return f"""<!doctype html>
 <html lang="{html_lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -169,6 +186,13 @@ def _render(slug: str, lang: str) -> str:
 <meta name="description" content="{_e(description)}">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="{_e(canonical)}">
+<link rel="alternate" hreflang="en" href="{_e(base_url + _path(slug, 'en'))}">
+<link rel="alternate" hreflang="zh" href="{_e(base_url + _path(slug, 'zh'))}">
+<link rel="alternate" hreflang="zh-Hans" href="{_e(base_url + _path(slug, 'zh'))}">
+<link rel="alternate" hreflang="x-default" href="{_e(base_url + _path(slug, 'en'))}">
+<link rel="icon" href="/favicon.svg?v=20261206" type="image/svg+xml" sizes="any">
+<link rel="icon" href="/favicon.ico?v=20261206" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261206">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Veynod">
 <meta property="og:title" content="{_e(headline)}">
@@ -183,40 +207,79 @@ def _render(slug: str, lang: str) -> str:
 <meta name="twitter:image" content="{base_url}/og.png">
 <script type="application/ld+json">{jsonld}</script>
 <style>
-body{{margin:0;font:16px/1.6 system-ui,sans-serif;color:#1f2133;background:#fbfbfe}}
-header{{display:flex;gap:16px;align-items:center;justify-content:space-between;
-padding:12px 20px;border-bottom:1px solid #e4e4f0;background:#fff}}
-a{{color:#4f46e5}}main{{display:flex;gap:32px;max-width:1100px;margin:0 auto;padding:24px 20px}}
-nav ul{{list-style:none;padding-left:0}}nav .group{{font-weight:600;font-size:13px;color:#6b6f8a}}
-article{{flex:1;min-width:0}}pre{{background:#14152b;color:#eef;padding:12px;overflow:auto;
-border-radius:8px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #e4e4f0;
-padding:6px;text-align:left;vertical-align:top}}.callout{{border-left:4px solid #6366f1;
-padding:8px 12px;background:#eef}}@media (max-width:720px){{main{{flex-direction:column}}}}
+:root{{color-scheme:light}}
+body{{margin:0;font:16px/1.65 Inter,system-ui,-apple-system,sans-serif;
+color:#1f2023;background:#fafafa;-webkit-font-smoothing:antialiased}}
+header{{position:sticky;top:0;z-index:10;display:flex;gap:16px;
+align-items:center;justify-content:space-between;height:64px;padding:0 24px;
+border-bottom:1px solid #eaeaea;background:rgba(250,250,250,.86);
+backdrop-filter:blur(12px)}}
+a{{color:#7856ff;text-decoration:none}}a:hover{{text-decoration:underline}}
+main{{display:flex;gap:40px;max-width:1120px;margin:0 auto;padding:32px 24px 64px}}
+nav{{width:240px;flex:none}}nav ul{{list-style:none;padding-left:0;margin:0}}
+nav li{{margin:4px 0}}
+nav .group{{font-weight:600;font-size:12px;text-transform:uppercase;
+letter-spacing:.05em;color:#797979;margin-top:16px}}
+article{{flex:1;min-width:0;background:#fff;border:1px solid #eaeaea;
+border-radius:16px;padding:32px 36px}}
+article h1{{margin-top:0;font-size:32px;letter-spacing:-.025em}}
+pre{{background:#190512;color:#f6f4fa;padding:16px;overflow:auto;
+border-radius:12px;font-size:13px}}
+table{{border-collapse:collapse;width:100%}}
+td,th{{border:1px solid #eaeaea;padding:10px 12px;text-align:left;vertical-align:top}}
+th{{background:#fafafa;font-size:13px}}
+.callout{{border-left:3px solid #7856ff;padding:12px 16px;
+border-radius:0 10px 10px 0;background:#f4f3ff}}
+@media (max-width:720px){{main{{flex-direction:column}}
+nav{{width:auto}}article{{padding:22px}}}}
 </style></head><body>
 <a href="#content">{_e("Skip to content" if lang == "en" else "跳到正文")}</a>
 <header><strong>Veynod Docs</strong>
-<span><a href="/docs/{_e(slug)}/?lang={other}">{switch}</a> ·
+<span><a href="{switch_href}">{switch}</a> ·
 <a href="/dashboard/">{_e("Console" if lang == "en" else "控制台")}</a></span></header>
 <main><nav aria-label="{_e("Documentation" if lang == "en" else "文档导航")}"><ul>{nav}</ul></nav>
 <article id="content"><h1>{_e(title)}</h1><p>{_e(_t(page["summary"], lang))}</p>{body}</article>
-</main></body></html>"""
+</main><footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
+<span><a href="/{'zh/' if lang == 'zh' else ''}terms/">{'服务条款' if lang == 'zh' else 'Terms'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}privacy/">{'隐私政策' if lang == 'zh' else 'Privacy'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}refunds/">{'退款政策' if lang == 'zh' else 'Refunds'}</a> · <a href="mailto:contact@mosiken.org">contact@mosiken.org</a></span>
+<span>Mosiken LLC · 30 N Gould St Ste R, Sheridan, WY 82801, USA</span>
+</footer></body></html>"""
 
 
 @router.get("/docs")
 async def docs_root() -> RedirectResponse:
-    return RedirectResponse(url="/docs/", status_code=307)
+    return RedirectResponse(url="/docs/", status_code=308)
+
+
+def _not_found(lang: str) -> HTMLResponse:
+    home = "/zh/docs/" if lang == "zh" else "/docs/"
+    return HTMLResponse("<!doctype html><title>Not found</title><p>Not found. "
+                        f"<a href=\"{home}\">Docs home</a></p>", status_code=404)
 
 
 @router.get("/docs/", response_class=HTMLResponse)
-async def docs_index(lang: str = Query(default="en", pattern="^(en|zh)$")) -> HTMLResponse:
-    return HTMLResponse(_render("introduction", lang))
+async def docs_index() -> HTMLResponse:
+    return HTMLResponse(_render("introduction", "en"))
 
 
 @router.get("/docs/{slug}/", response_class=HTMLResponse)
-async def docs_page(
-    slug: str, lang: str = Query(default="en", pattern="^(en|zh)$")
-) -> HTMLResponse:
+async def docs_page(slug: str) -> HTMLResponse:
     if slug not in _site()["pages"]:
-        return HTMLResponse("<!doctype html><title>Not found</title><p>Not found. "
-                            "<a href=\"/docs/\">Docs home</a></p>", status_code=404)
-    return HTMLResponse(_render(slug, lang))
+        return _not_found("en")
+    return HTMLResponse(_render(slug, "en"))
+
+
+@zh_router.get("/zh/docs")
+async def zh_docs_root() -> RedirectResponse:
+    return RedirectResponse(url="/zh/docs/", status_code=308)
+
+
+@zh_router.get("/zh/docs/", response_class=HTMLResponse)
+async def zh_docs_index() -> HTMLResponse:
+    return HTMLResponse(_render("introduction", "zh"))
+
+
+@zh_router.get("/zh/docs/{slug}/", response_class=HTMLResponse)
+async def zh_docs_page(slug: str) -> HTMLResponse:
+    if slug not in _site()["pages"]:
+        return _not_found("zh")
+    return HTMLResponse(_render(slug, "zh"))

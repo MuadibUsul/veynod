@@ -1,21 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { AgentsView } from "./components/agents";
-import { AuditView } from "./components/audit";
-import { SituationView } from "./components/situation";
-import { Blackboard } from "./components/blackboard";
-import { DiagramView } from "./components/diagram-view";
-import { DeploysSettings } from "./components/deploys-panel";
-import { FederationView } from "./components/federation";
-import { LoopView } from "./components/loop-view";
-import { DocumentsView } from "./components/documents";
-import { GovernanceView, type GovernanceSection } from "./components/governance";
+import type { GovernanceSection } from "./components/governance";
 import { AgentConnect, GettingStarted, type OnboardingStepId } from "./components/onboarding";
 import { SettingsFrame, type SettingsNavGroup } from "./components/settings";
-import { SupportAccessCard } from "./components/support-access";
-import { UpgradeCard } from "./components/upgrade";
 import { LanguageToggle, useI18n } from "./i18n";
 import {
   CreateTaskModal,
@@ -26,7 +16,6 @@ import {
   IconChevron,
   IconDocuments,
   IconFederation,
-  IconGraph,
   IconLayers,
   IconPulse,
   IconClose,
@@ -41,6 +30,61 @@ import {
   Modal,
   Spinner,
 } from "./components/ui";
+
+const TabFallback = () => (
+  <div className="card skeleton-card">
+    <div className="skeleton line w40" />
+    <div className="skeleton line w70" />
+    <div className="skeleton line w55" />
+  </div>
+);
+
+const DiagramView = dynamic(
+  () => import("./components/diagram-view").then((m) => m.DiagramView),
+  { loading: TabFallback },
+);
+const LoopView = dynamic(
+  () => import("./components/loop-view").then((m) => m.LoopView),
+  { loading: TabFallback },
+);
+const DocumentsView = dynamic(
+  () => import("./components/documents").then((m) => m.DocumentsView),
+  { loading: TabFallback },
+);
+const FederationView = dynamic(
+  () => import("./components/federation").then((m) => m.FederationView),
+  { loading: TabFallback },
+);
+const AgentsView = dynamic(
+  () => import("./components/agents").then((m) => m.AgentsView),
+  { loading: TabFallback },
+);
+const AuditView = dynamic(
+  () => import("./components/audit").then((m) => m.AuditView),
+  { loading: TabFallback },
+);
+const SituationView = dynamic(
+  () => import("./components/situation").then((m) => m.SituationView),
+  { loading: TabFallback },
+);
+const Blackboard = dynamic(
+  () => import("./components/blackboard").then((m) => m.Blackboard),
+  { loading: TabFallback },
+);
+const DeploysSettings = dynamic(
+  () => import("./components/deploys-panel").then((m) => m.DeploysSettings),
+  { loading: TabFallback },
+);
+const GovernanceView = dynamic(
+  () => import("./components/governance").then((m) => m.GovernanceView),
+  { loading: TabFallback },
+);
+const SupportAccessCard = dynamic(
+  () => import("./components/support-access").then((m) => m.SupportAccessCard),
+);
+const UpgradeCard = dynamic(
+  () => import("./components/upgrade").then((m) => m.UpgradeCard),
+);
 import type {
   AgentToken,
   ApiRequest,
@@ -92,7 +136,18 @@ function sessionPath(path: string, workspaceId: string, method: string): string 
   if (rest === "/agent-tokens" || rest.startsWith("/agent-tokens/") || rest.startsWith("/agent-tokens?")) {
     return `/v1/human${rest}`;
   }
-  if (rest === "/namespaces") return "/v1/human/namespaces";
+  if (rest === "/namespaces") {
+    return method === "POST" ? "/v1/namespaces" : "/v1/human/namespaces";
+  }
+  if (rest.startsWith("/namespaces/")) {
+    return `/v1/human${rest}`;
+  }
+  if (rest === "/blobs" || rest.startsWith("/blobs/") || rest.startsWith("/blobs?")) {
+    return `/v1${rest}`;
+  }
+  if (rest.startsWith("/fs/")) {
+    return `/v1${rest}`;
+  }
   if (rest.startsWith("/blackboard")) return `/v1/human${rest}`;
   if (rest === "/agents") return "/v1/agents?limit=200";
   if (rest.startsWith("/document-parts")) return `/v1/human${rest}`;
@@ -129,7 +184,17 @@ function sessionPath(path: string, workspaceId: string, method: string): string 
     return method === "POST" ? "/v1/human/documents" : `/v1/documents${rest.slice(10)}`;
   }
   if (rest.startsWith("/documents/")) {
-    if (rest.includes("/versions")) return `/v1/documents${rest.slice(10)}`;
+    if (rest.includes("/versions") || rest.includes("/blobs")) {
+      return `/v1/documents${rest.slice(10)}`;
+    }
+    if (
+      rest.endsWith("/archive") ||
+      rest.endsWith("/restore") ||
+      rest.endsWith("/rename")
+    ) {
+      return `/v1/documents${rest.slice(10)}`;
+    }
+    if (rest.endsWith("/purge")) return `/v1/human${rest}`;
     if (rest.endsWith("/verify") || rest.endsWith("/deprecate")) return `/v1/human${rest}`;
     if (method === "PUT" || method === "PATCH") return `/v1/human${rest}`;
     return `/v1/documents${rest.slice(10)}`;
@@ -156,7 +221,7 @@ type Tab =
 // Settings lists its sections on the left (Linear / Claude Code style): what the
 // workspace is and may do, how its work ships, then what waits for review and
 // what it has recorded.
-const LOOP_SECTIONS: Tab[] = ["loop", "tasks", "agents", "situation"];
+const LOOP_SECTIONS: Tab[] = ["loop", "tasks", "agents", "diagram", "situation"];
 const SETTINGS_SECTIONS: Tab[] = [
   "access", "policies", "deploys", "operations", "governance", "blackboard", "audit",
 ];
@@ -209,7 +274,7 @@ export default function ConsolePage() {
   const [humanUsers, setHumanUsers] = useState<HumanUser[]>([]);
   const [audit, setAudit] = useState<AuditPayload>({ batches: [], diffs: [] });
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
-  const [tab, setTab] = useState<Tab>("diagram");
+  const [tab, setTab] = useState<Tab>("loop");
   const [lastSettings, setLastSettings] = useState<Tab>("access");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   useEffect(() => {
@@ -217,6 +282,20 @@ export default function ConsolePage() {
       setSidebarCollapsed(window.localStorage.getItem(SIDEBAR_KEY) === "collapsed");
     } catch {
       // Private windows keep no memory; the sidebar starts open.
+    }
+    try {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      if (requested === "federation" || requested === "loop" || requested === "documents" || requested === "diagram") {
+        setTab(requested);
+        if (requested === "documents") void import("./components/documents");
+        else if (requested === "federation") void import("./components/federation");
+        else if (requested === "diagram") void import("./components/diagram-view");
+        else void import("./components/loop-view");
+      } else {
+        void import("./components/loop-view");
+      }
+    } catch {
+      // Ignore malformed URLs.
     }
   }, []);
   function toggleSidebar() {
@@ -371,6 +450,8 @@ export default function ConsolePage() {
       setSelectedDoc(null);
       setSelectedDocKey(null);
       lastEventIdRef.current = null;
+      docsLoadedForRef.current = null;
+      secondaryLoadedForRef.current = null;
       void loadWorkspace(selectedId, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -466,33 +547,70 @@ export default function ConsolePage() {
   }, [connected, selectedId, sessionMode, tab]);
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const method = (init?.method ?? "GET").toUpperCase();
     const headers = new Headers(init?.headers);
     const credential = sessionMode ? sessionToken : adminToken;
     headers.set("Authorization", `Bearer ${credential}`);
-    if (init?.body) headers.set("Content-Type", "application/json");
+    const isBinary =
+      init?.body instanceof Blob ||
+      init?.body instanceof ArrayBuffer ||
+      ArrayBuffer.isView(init?.body);
+    if (init?.body && !isBinary && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
     const effectivePath =
       sessionMode && selectedId
-        ? sessionPath(path, selectedId, (init?.method ?? "GET").toUpperCase())
+        ? sessionPath(path, selectedId, method)
         : path;
-    const response = await fetch(`${normalizeBase(apiBase)}${effectivePath}`, {
-      ...init,
-      headers,
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) {
-      let message = `HTTP ${response.status}`;
+    const url = `${normalizeBase(apiBase)}${effectivePath}`;
+    const idempotent = method === "GET" || method === "HEAD";
+
+    for (let attempt = 0; attempt < (idempotent ? 2 : 1); attempt += 1) {
       try {
-        const body = await response.json();
-        message = body?.error?.message ?? message;
-      } catch {
-        // Keep the HTTP status.
+        const response = await fetch(url, {
+          ...init,
+          headers,
+          signal: init?.signal ?? AbortSignal.timeout(25000),
+        });
+        if (!response.ok) {
+          if (idempotent && attempt === 0 && [502, 503, 504].includes(response.status)) {
+            await new Promise((resolve) => window.setTimeout(resolve, 600));
+            continue;
+          }
+          let message = `HTTP ${response.status}`;
+          try {
+            const body = await response.json();
+            message = body?.error?.message ?? message;
+          } catch {
+            // Keep the HTTP status.
+          }
+          throw new Error(message);
+        }
+        return (await response.json()) as T;
+      } catch (caught) {
+        const raw = caught instanceof Error ? caught.message : String(caught);
+        const timedOut =
+          (caught instanceof DOMException && caught.name === "TimeoutError") ||
+          /timed out|TimeoutError|aborted due to timeout/i.test(raw);
+        if (idempotent && attempt === 0 && (timedOut || raw === "Failed to fetch")) {
+          await new Promise((resolve) => window.setTimeout(resolve, 600));
+          continue;
+        }
+        if (timedOut) {
+          throw new Error(t("Server response timed out; please try again."));
+        }
+        throw caught;
       }
-      throw new Error(message);
     }
-    return (await response.json()) as T;
+    throw new Error(t("Unable to complete request."));
   }
 
-  const api: ApiRequest = request;
+  const requestImplRef = useRef(request);
+  requestImplRef.current = request;
+  const api: ApiRequest = useCallback(
+    <T,>(path: string, init?: RequestInit) => requestImplRef.current<T>(path, init),
+    [],
+  );
 
   // Opening the audit trail is the checklist's last step; report it once.
   const auditVisited = useRef(false);
@@ -706,25 +824,217 @@ export default function ConsolePage() {
 
     async function loadOne<T>(
       label: string,
-      promise: Promise<T>,
+      promise: () => Promise<T>,
       apply: (value: T) => void,
+      critical = false,
     ) {
       if (locked && !["stats", "budget", "usage"].includes(label)) return;
       try {
-        apply(await promise);
+        apply(await promise());
       } catch (caught) {
-        failures.push(
-          `${label}: ${caught instanceof Error ? caught.message : "request failed"}`,
-        );
+        if (critical) {
+          failures.push(
+            caught instanceof Error ? caught.message : t("Request failed"),
+          );
+        }
         if (label === "stats") setLoading(false);
       }
     }
 
+    // Phase 1: prioritize workspace stats so LoopView paints immediately without bandwidth contention;
+    // load tasks/documents synchronously only if the user opened those tabs directly.
     await Promise.all([
       loadOne(
         "stats",
-        call<Stats>(`/v1/admin/workspaces/${id}/stats`),
+        () => call<Stats>(`/v1/admin/workspaces/${id}/stats`),
         (nextStats) => {
+          setStats(nextStats);
+          setLoading(false);
+          setDocTotal((prev) => prev || nextStats.documents);
+          setWorkspaces((current) =>
+            current.map((workspace) =>
+              workspace.id === id
+                ? {
+                    ...workspace,
+                    documents: nextStats.documents,
+                    slots: nextStats.slots,
+                    tasks: nextStats.tasks,
+                    timeline_events: nextStats.timeline_events,
+                    last_activity_at: nextStats.last_activity_at,
+                  }
+                : workspace,
+            ),
+          );
+        },
+        true,
+      ),
+      ...(tab === "tasks"
+        ? [
+            loadOne(
+              "tasks",
+              () =>
+                call<{ items: TaskSummary[] }>(
+                  `/v1/admin/workspaces/${id}/tasks?limit=500`,
+                ),
+              (value) => setTasks(value.items),
+              true,
+            ),
+          ]
+        : []),
+      ...(tab === "documents" || tab === "blackboard"
+        ? [
+            loadOne(
+              "documents",
+              () =>
+                call<DocumentPage>(
+                  `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+                ),
+              (value) => {
+                docsLoadedForRef.current = id;
+                setDocuments(value.items);
+                setDocTotal(value.total ?? value.items.length);
+                setDocCursor(value.next_cursor ?? null);
+              },
+            ),
+          ]
+        : []),
+    ]);
+    window.clearTimeout(emergency);
+    setLoading(false);
+    if (!quiet) {
+      setError(failures[0] ?? null);
+    }
+
+    // Phase 2: non-blocking badge counts (tasks, directory, proposals);
+    // documents list (200 rows) stays deferred until Documents is actually opened!
+    if (tab !== "tasks") {
+      void loadOne(
+        "tasks",
+        () =>
+          call<{ items: TaskSummary[] }>(
+            `/v1/admin/workspaces/${id}/tasks?limit=200`,
+          ),
+        (value) => setTasks(value.items),
+      );
+    }
+    void loadOne(
+      "directory",
+      () => call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
+      (value) => setDirectory(value.items),
+    );
+    void loadOne(
+      "proposals",
+      () =>
+        call<{ items: Proposal[] }>(
+          `/v1/admin/workspaces/${id}/proposals?limit=50`,
+        ),
+      (value) => setProposals(value.items),
+    );
+    if (SETTINGS_SECTIONS.includes(tab) || tab === "agents" || tab === "situation") {
+      void loadSecondaryWorkspace(id);
+    }
+  }
+
+  const secondaryLoadedForRef = useRef<string | null>(null);
+  const docsLoadedForRef = useRef<string | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedIdRef = useRef<string | null>(null);
+
+  async function loadSecondaryWorkspace(id: string, force = false) {
+    if (!force && secondaryLoadedForRef.current === id) return;
+    const target = workspaces.find((item) => item.id === id);
+    const locked = !sessionMode && !!target?.private && !target?.support_access_until;
+    secondaryLoadedForRef.current = id;
+
+    const safe = async <T,>(label: string, fn: () => Promise<T>, apply: (v: T) => void) => {
+      if (locked && !["budget", "usage"].includes(label)) return;
+      try {
+        apply(await fn());
+      } catch {
+        // Non-critical secondary hydration.
+      }
+    };
+
+    await Promise.allSettled([
+      safe("slots", () => api<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`), (v) => setSlots(v.items)),
+      safe("agent-tokens", () => api<{ items: AgentToken[]; computer_keys?: number }>(`/v1/admin/workspaces/${id}/agent-tokens`), (v) => {
+        setAgents(v.items);
+        setComputerKeys(v.computer_keys ?? 0);
+      }),
+      safe("budget", () => api<Budget>(`/v1/admin/workspaces/${id}/budget`), setBudget),
+      safe("usage", () => api<Usage>(`/v1/admin/workspaces/${id}/usage`), setUsage),
+      safe("audit", () => api<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`), setAudit),
+      safe("timeline", () => api<{ items: TimelineItem[] }>(`/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`), (v) => setTimeline(v.items)),
+      safe("policies", () => api<{ items: PathPolicy[] }>(`/v1/admin/workspaces/${id}/policies`), (v) => setPolicies(v.items)),
+      safe("webhooks", () => api<{ items: WebhookRule[] }>(`/v1/admin/workspaces/${id}/webhooks`), (v) => setWebhooks(v.items)),
+      safe("actions", () => api<{ items: ExternalAction[] }>(`/v1/admin/workspaces/${id}/external-actions`), (v) => setActions(v.items)),
+      safe("human-users", () => api<{ items: HumanUser[] }>(`/v1/admin/workspaces/${id}/human-users`), (v) => setHumanUsers(v.items)),
+    ]);
+  }
+
+  useEffect(() => {
+    if (!selectedId || !connected) return;
+    if (SETTINGS_SECTIONS.includes(tab) || tab === "agents" || tab === "situation") {
+      void loadSecondaryWorkspace(selectedId);
+    }
+    if ((tab === "documents" || tab === "blackboard") && docsLoadedForRef.current !== selectedId) {
+      docsLoadedForRef.current = selectedId;
+      void api<DocumentPage>(
+        `/v1/admin/workspaces/${selectedId}/documents?${documentQuery(200, null)}`,
+      )
+        .then((value) => {
+          setDocuments(value.items);
+          setDocTotal(value.total ?? value.items.length);
+          setDocCursor(value.next_cursor ?? null);
+        })
+        .catch(() => {
+          docsLoadedForRef.current = null;
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, selectedId, connected]);
+
+  async function refreshDocsAndStats(id: string) {
+    await Promise.allSettled([
+      api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
+        setStats(nextStats);
+        setWorkspaces((current) =>
+          current.map((w) =>
+            w.id === id
+              ? {
+                  ...w,
+                  documents: nextStats.documents,
+                  slots: nextStats.slots,
+                  tasks: nextStats.tasks,
+                  timeline_events: nextStats.timeline_events,
+                  last_activity_at: nextStats.last_activity_at,
+                }
+              : w,
+          ),
+        );
+      }),
+      api<DocumentPage>(
+        `/v1/admin/workspaces/${id}/documents?${documentQuery(200, null)}`,
+      ).then((value) => {
+        setDocuments(value.items);
+        setDocTotal(value.total ?? value.items.length);
+        setDocCursor(value.next_cursor ?? null);
+      }),
+    ]);
+  }
+
+  async function refreshLive(id: string) {
+    if (refreshInFlightRef.current) {
+      refreshQueuedIdRef.current = id;
+      return;
+    }
+    refreshInFlightRef.current = true;
+    try {
+      const jobs: Promise<unknown>[] = [
+        api<{ items: DirectoryEntry[] }>(
+          `/v1/admin/workspaces/${id}/agents`,
+        ).then((value) => setDirectory(value.items)),
+        api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
           setStats(nextStats);
           setLoading(false);
           setWorkspaces((current) =>
@@ -741,167 +1051,48 @@ export default function ConsolePage() {
                 : workspace,
             ),
           );
-        },
-      ),
-      loadOne(
-        "tasks",
-        call<{ items: TaskSummary[] }>(
-          `/v1/admin/workspaces/${id}/tasks?limit=500`,
-        ),
-        (value) => setTasks(value.items),
-      ),
-      loadOne(
-        "slots",
-        call<{ items: Slot[] }>(`/v1/admin/workspaces/${id}/slots?limit=200`),
-        (value) => setSlots(value.items),
-      ),
-      loadOne(
-        "documents",
-        call<DocumentPage>(
-          `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
-        ),
-        (value) => {
-          setDocuments(value.items);
-          setDocTotal(value.total ?? value.items.length);
-          setDocCursor(value.next_cursor ?? null);
-        },
-      ),
-      loadOne(
-        "agent-tokens",
-        call<{ items: AgentToken[]; computer_keys?: number }>(
-          `/v1/admin/workspaces/${id}/agent-tokens`,
-        ),
-        (value) => {
-          setAgents(value.items);
-          setComputerKeys(value.computer_keys ?? 0);
-        },
-      ),
-      loadOne(
-        "audit",
-        call<AuditPayload>(`/v1/admin/workspaces/${id}/audit?limit=20`),
-        (value) => setAudit(value),
-      ),
-      loadOne(
-        "timeline",
-        call<{ items: TimelineItem[] }>(
-          `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
-        ),
-        (value) => setTimeline(value.items),
-      ),
-      loadOne(
-        "proposals",
-        call<{ items: Proposal[] }>(
-          `/v1/admin/workspaces/${id}/proposals?limit=100`,
-        ),
-        (value) => setProposals(value.items),
-      ),
-      loadOne(
-        "policies",
-        call<{ items: PathPolicy[] }>(
-          `/v1/admin/workspaces/${id}/policies`,
-        ),
-        (value) => setPolicies(value.items),
-      ),
-      loadOne(
-        "budget",
-        call<Budget>(`/v1/admin/workspaces/${id}/budget`),
-        (value) => setBudget(value),
-      ),
-      loadOne(
-        "usage",
-        call<Usage>(`/v1/admin/workspaces/${id}/usage`),
-        (value) => setUsage(value),
-      ),
-      loadOne(
-        "directory",
-        call<{ items: DirectoryEntry[] }>(`/v1/admin/workspaces/${id}/agents`),
-        (value) => setDirectory(value.items),
-      ),
-      loadOne(
-        "webhooks",
-        call<{ items: WebhookRule[] }>(
-          `/v1/admin/workspaces/${id}/webhooks`,
-        ),
-        (value) => setWebhooks(value.items),
-      ),
-      loadOne(
-        "actions",
-        call<{ items: ExternalAction[] }>(
-          `/v1/admin/workspaces/${id}/external-actions`,
-        ),
-        (value) => setActions(value.items),
-      ),
-      loadOne(
-        "human-users",
-        call<{ items: HumanUser[] }>(
-          `/v1/admin/workspaces/${id}/human-users`,
-        ),
-        (value) => setHumanUsers(value.items),
-      ),
-    ]);
-    window.clearTimeout(emergency);
-    setLoading(false);
-    if (!quiet || failures.length) {
-      setError(failures[0] ?? null);
-    }
-  }
-
-  async function refreshLive(id: string) {
-    const jobs: Promise<unknown>[] = [
-      api<{ items: DirectoryEntry[] }>(
-        `/v1/admin/workspaces/${id}/agents`,
-      ).then((value) => setDirectory(value.items)),
-      api<Stats>(`/v1/admin/workspaces/${id}/stats`).then((nextStats) => {
-        setStats(nextStats);
-        setLoading(false);
-        setWorkspaces((current) =>
-          current.map((workspace) =>
-            workspace.id === id
-              ? {
-                  ...workspace,
-                  documents: nextStats.documents,
-                  slots: nextStats.slots,
-                  tasks: nextStats.tasks,
-                  timeline_events: nextStats.timeline_events,
-                  last_activity_at: nextStats.last_activity_at,
-                }
-              : workspace,
-          ),
-        );
-      }),
-      api<{ items: TaskSummary[] }>(
-        `/v1/admin/workspaces/${id}/tasks?limit=500`,
-      ).then((value) => setTasks(value.items)),
-      api<{ items: Slot[] }>(
-        `/v1/admin/workspaces/${id}/slots?limit=200`,
-      ).then((value) => setSlots(value.items)),
-    ];
-    if (tab === "blackboard") {
-      jobs.push(
-        api<{ items: TimelineItem[] }>(
-          `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
-        ).then((value) => setTimeline(value.items)),
-      );
-    }
-    if (tab === "documents") {
-      jobs.push(
-        api<DocumentPage>(
-          `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
-        ).then((value) => {
-          setDocuments(value.items);
-          setDocTotal(value.total ?? value.items.length);
-          setDocCursor(value.next_cursor ?? null);
         }),
-      );
+        api<{ items: TaskSummary[] }>(
+          `/v1/admin/workspaces/${id}/tasks?limit=500`,
+        ).then((value) => setTasks(value.items)),
+        api<{ items: Slot[] }>(
+          `/v1/admin/workspaces/${id}/slots?limit=200`,
+        ).then((value) => setSlots(value.items)),
+      ];
+      if (tab === "blackboard") {
+        jobs.push(
+          api<{ items: TimelineItem[] }>(
+            `/v1/admin/workspaces/${id}/timeline?limit=100&hours=168`,
+          ).then((value) => setTimeline(value.items)),
+        );
+      }
+      if (tab === "documents") {
+        jobs.push(
+          api<DocumentPage>(
+            `/v1/admin/workspaces/${id}/documents?${documentQuery(100, null)}`,
+          ).then((value) => {
+            setDocuments(value.items);
+            setDocTotal(value.total ?? value.items.length);
+            setDocCursor(value.next_cursor ?? null);
+          }),
+        );
+      }
+      if (tab === "audit") {
+        jobs.push(
+          api<AuditPayload>(
+            `/v1/admin/workspaces/${id}/audit?limit=20`,
+          ).then((value) => setAudit(value)),
+        );
+      }
+      await Promise.allSettled(jobs);
+    } finally {
+      refreshInFlightRef.current = false;
+      const queued = refreshQueuedIdRef.current;
+      refreshQueuedIdRef.current = null;
+      if (queued && queued === selectedId) {
+        window.setTimeout(() => void refreshLive(queued), 800);
+      }
     }
-    if (tab === "audit") {
-      jobs.push(
-        api<AuditPayload>(
-          `/v1/admin/workspaces/${id}/audit?limit=20`,
-        ).then((value) => setAudit(value)),
-      );
-    }
-    await Promise.allSettled(jobs);
   }
 
   function documentQuery(
@@ -1287,30 +1478,35 @@ export default function ConsolePage() {
   type Section = { id: Tab; label: string; count?: number; alert?: number };
   const pendingProposals = proposals.filter((item) => item.status === "PENDING").length;
   const loopSections: Section[] = [
-    { id: "loop", label: t("Overview") },
+    { id: "loop", label: t("Pipeline") },
     { id: "tasks", label: t("Tasks"), count: tasks.length, alert: approvals.length },
-    { id: "agents", label: t("Agents"), count: agents.length },
-    { id: "situation", label: t("Situation") },
+    {
+      id: "agents",
+      label: t("Computers & agents"),
+      count: (agents.length + computerKeys) || undefined,
+    },
+    { id: "diagram", label: t("Blueprint") },
+    ...(tab === "situation" ? [{ id: "situation" as Tab, label: t("Situation") }] : []),
   ];
   const settingsSections: Section[] = [
-    { id: "governance", label: t("Proposals"), count: pendingProposals, alert: pendingProposals },
+    { id: "access", label: t("Access & budget"), count: humanUsers.length },
     { id: "policies", label: t("Policies"), count: policies.length },
+    { id: "deploys", label: t("Deploys") },
     {
       id: "operations",
       label: t("Operations"),
       count: webhooks.length + actions.length,
       alert: actions.filter((item) => item.status === "PENDING_APPROVAL").length,
     },
-    { id: "access", label: t("Access & budget"), count: humanUsers.length },
-    { id: "deploys", label: t("Deploys") },
-    { id: "blackboard", label: t("State slots"), count: slots.length },
+    { id: "governance", label: t("Document proposals"), count: pendingProposals, alert: pendingProposals },
     { id: "audit", label: t("History"), count: audit.total_batches ?? audit.batches.length },
+    { id: "blackboard", label: t("State slots (advanced)"), count: slots.length },
   ];
   const pickSections = (ids: Tab[]) => ids.flatMap((id) => settingsSections.filter((item) => item.id === id));
   const settingsGroups: SettingsNavGroup[] = [
     { label: t("Workspace"), items: pickSections(["access", "policies"]) },
     { label: t("Shipping"), items: pickSections(["deploys", "operations"]) },
-    { label: t("Review and records"), items: pickSections(["governance", "blackboard", "audit"]) },
+    { label: t("Review and records"), items: pickSections(["governance", "audit", "blackboard"]) },
   ];
   const SETTINGS_ABOUT: Partial<Record<Tab, string>> = {
     access: t("Who can sign in, what the workspace may spend, and whether the operator can read it."),
@@ -1327,15 +1523,14 @@ export default function ConsolePage() {
   const openMore = (next?: Tab) => setTab(next ?? lastSettings);
   const navItems: Array<{ id: string; label: string; active: boolean; alert?: number; icon: JSX.Element;
     go: () => void }> = [
-    { id: "diagram", label: t("Diagram"), active: tab === "diagram", icon: <IconGraph />,
-      go: () => setTab("diagram") },
     { id: "loop", label: t("Loop"), active: inLoop, alert: approvals.length, icon: <IconPulse />,
       go: () => setTab("loop") },
+    { id: "documents", label: t("Documents"), active: tab === "documents",
+      alert: pendingProposals || undefined, icon: <IconDocuments />,
+      go: () => setTab("documents") },
     { id: "federation", label: t("Federation"), active: tab === "federation",
       icon: <IconFederation />, go: () => setTab("federation") },
-    { id: "documents", label: t("Documents"), active: tab === "documents", icon: <IconDocuments />,
-      go: () => setTab("documents") },
-    { id: "more", label: t("Settings"), active: inSettings, alert: pendingProposals || undefined,
+    { id: "more", label: t("Settings"), active: inSettings,
       icon: <IconLayers />, go: () => openMore() },
   ];
   const place = navItems.find((item) => item.active)?.label;
@@ -1353,11 +1548,25 @@ export default function ConsolePage() {
   ) : panel);
   const section = sections && tab !== "loop" ? sections.find((item) => item.id === tab)?.label : undefined;
 
-  if (!mounted) {
+  if (!mounted || (!sessionToken && !adminToken)) {
     return (
-      <div className="boot">
-        <div className="boot-mark"><BrandMark size={52} /></div>
-        <span>{t("Loading console…")}</span>
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          background: "var(--ds-surface-canvas, #fafafa)",
+          color: "var(--ds-text-muted, #666)",
+          fontSize: 13,
+        }}
+      >
+        <span style={{ width: 22, height: 22, display: "inline-flex", flex: "none" }}>
+          <BrandMark size={22} />
+        </span>
+        <Spinner />
+        <span>{t("Connecting workspace…")}</span>
       </div>
     );
   }
@@ -1394,125 +1603,150 @@ export default function ConsolePage() {
           </nav>
         )}
 
-        <div className="sidebar-head">
-          <span>{t("Workspaces")}</span>
-          {!sessionMode && (
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => setShowCreateWorkspace(true)}
-              disabled={!connected}
-              aria-label={t("Create workspace")}
-              title={t("Create workspace")}
-            >
-              <IconPlus size={15} />
-            </button>
-          )}
-        </div>
+        {(!sessionMode || workspaces.length > 1) && (
+          <>
+            <div className="sidebar-head">
+              <span>{t("Workspaces")}</span>
+              {!sessionMode && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setShowCreateWorkspace(true)}
+                  disabled={!connected}
+                  aria-label={t("Create workspace")}
+                  title={t("Create workspace")}
+                >
+                  <IconPlus size={15} />
+                </button>
+              )}
+            </div>
 
-        <nav className="workspace-list" aria-label={t("Workspaces")}>
-          {!connected && <div className="list-hint">{t("Connect below to load workspaces.")}</div>}
-          {connected && workspaces.length === 0 && (
-            <div className="list-hint">{t("No workspaces yet. Create one to begin.")}</div>
-          )}
-          {workspaces.map((workspace) => (
-            <button
-              key={workspace.id}
-              type="button"
-              className={`workspace-item ${workspace.id === selectedId ? "active" : ""}`}
-              onClick={() => setSelectedId(workspace.id)}
-              aria-current={workspace.id === selectedId ? "true" : undefined}
-            >
-              <span className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</span>
-              <span className="workspace-meta">
-                <span className="workspace-name">
-                  {!sessionMode && workspace.private && (
-                    <span
-                      className="workspace-lock"
-                      title={workspace.support_access_until
-                        ? t("Private · support access open")
-                        : t("Private: counts only")}
-                    >
-                      <IconLock size={11} />
+            <nav className="workspace-list" aria-label={t("Workspaces")}>
+              {!connected && <div className="list-hint">{t("Connect below to load workspaces.")}</div>}
+              {connected && workspaces.length === 0 && (
+                <div className="list-hint">{t("No workspaces yet. Create one to begin.")}</div>
+              )}
+              {workspaces.map((workspace) => (
+                <button
+                  key={workspace.id}
+                  type="button"
+                  className={`workspace-item ${workspace.id === selectedId ? "active" : ""}`}
+                  onClick={() => setSelectedId(workspace.id)}
+                  aria-current={workspace.id === selectedId ? "true" : undefined}
+                >
+                  <span className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="workspace-meta">
+                    <span className="workspace-name">
+                      {!sessionMode && workspace.private && (
+                        <span
+                          className="workspace-lock"
+                          title={workspace.support_access_until
+                            ? t("Private · support access open")
+                            : t("Private: counts only")}
+                        >
+                          <IconLock size={11} />
+                        </span>
+                      )}
+                      {workspace.name}
                     </span>
-                  )}
-                  {workspace.name}
-                </span>
-                <span className="workspace-stats">
-                  {t("{docs} docs · {tasks} tasks", {
-                    docs: formatNumber(workspace.documents),
-                    tasks: formatNumber(workspace.tasks),
-                  })}
-                </span>
-              </span>
-              <span className="workspace-tier">
-                {workspace.tier === "pro"
-                  ? t("Pro")
-                  : workspace.tier === "free"
-                    ? t("Free")
-                    : t("$5")}
-              </span>
-            </button>
-          ))}
-        </nav>
-
-        {sessionMode && sessionToken && selectedWorkspace && selectedWorkspace.tier !== "pro" && (
-          <UpgradeCard apiBase={apiBase} sessionToken={sessionToken} />
+                    <span className="workspace-stats">
+                      {t("{docs} docs · {tasks} tasks", {
+                        docs: formatNumber(workspace.documents),
+                        tasks: formatNumber(workspace.tasks),
+                      })}
+                    </span>
+                  </span>
+                  <span className="workspace-tier">
+                    {workspace.tier === "advanced"
+                      ? "Advanced"
+                      : workspace.tier === "pro"
+                        ? t("Pro")
+                        : workspace.tier === "free"
+                          ? t("Free")
+                          : "Starter"}
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </>
         )}
 
-        <div className={`server-chip ${serverOnline === false ? "offline" : ""}`}>
-          <span className={`status-dot ${serverOnline === true ? "live" : serverOnline === false ? "dead" : ""}`} />
-          <span>
-            {serverOnline === null
-              ? t("Checking gateway…")
-              : serverOnline
-                ? `${t("Gateway online")}${ready ? ` · v${ready.version}` : ""}`
-                : t("Gateway unreachable")}
-          </span>
+        <div className="sidebar-spacer-upper" aria-hidden="true" />
+
+        {sessionMode && sessionToken && selectedWorkspace && (
+          <div className="sidebar-promo-slot">
+            <UpgradeCard
+              apiBase={apiBase}
+              sessionToken={sessionToken}
+              currentTier={selectedWorkspace.tier}
+              onTierChanged={(newTier) => {
+                setWorkspaces((prev) =>
+                  prev.map((w) =>
+                    w.id === selectedWorkspace.id ? { ...w, tier: newTier } : w,
+                  ),
+                );
+              }}
+            />
+          </div>
+        )}
+
+        <div className="sidebar-spacer-lower" aria-hidden="true" />
+
+        <div className="sidebar-footer-cluster">
+          <div className={`server-chip ${serverOnline === false ? "offline" : ""}`}>
+            <span className={`status-dot ${serverOnline === true ? "live" : serverOnline === false ? "dead" : ""}`} />
+            <span>
+              {serverOnline === null
+                ? t("Checking gateway…")
+                : serverOnline
+                  ? `${t("Gateway online")}${ready ? ` · v${ready.version}` : ""}`
+                  : t("Gateway unreachable")}
+            </span>
+          </div>
+
+          <nav className="sidebar-help" aria-label={t("Help")}>
+            <span>{t("Help")}</span>
+            <a href="/docs/quickstart/" target="_blank" rel="noreferrer">{t("Quickstart")}</a>
+            <a href="/docs/console/" target="_blank" rel="noreferrer">{t("Console tutorial")}</a>
+            <a href="/docs/mcp/" target="_blank" rel="noreferrer">{t("MCP setup")}</a>
+          </nav>
+
+          {sessionMode ? (
+            <div className="session-card">
+              <div className="session-card-head">
+                <span className="session-avatar">
+                  {(sessionUser?.display_name || sessionUser?.email || "?").slice(0, 1).toUpperCase()}
+                </span>
+                <span>
+                  <strong>{sessionUser?.display_name ?? sessionUser?.email}</strong>
+                  <small>{selectedWorkspace?.name}</small>
+                </span>
+              </div>
+              <button type="button" className="button subtle full" onClick={() => void disconnect()}>
+                {t("Sign out")}
+              </button>
+            </div>
+          ) : (
+            <div className="session-card">
+              <div className="session-card-head">
+                <span className="session-avatar"><IconKey size={14} /></span>
+                <span>
+                  <strong>{t("Operator session")}</strong>
+                  <small>{t("Admin token")}</small>
+                </span>
+              </div>
+              <a className="button subtle full" href="/dashboard/growth/">
+                {t("Growth metrics")}
+              </a>
+              <a className="button subtle full" href="/dashboard/connect/">
+                {t("Connection settings")}
+              </a>
+              <button type="button" className="button subtle full" onClick={() => void disconnect()}>
+                {t("Sign out")}
+              </button>
+            </div>
+          )}
         </div>
-
-        <nav className="sidebar-help" aria-label={t("Help")}>
-          <span>{t("Help")}</span>
-          <a href="/docs/quickstart/" target="_blank" rel="noreferrer">{t("Quickstart")}</a>
-          <a href="/docs/console/" target="_blank" rel="noreferrer">{t("Console tutorial")}</a>
-          <a href="/docs/mcp/" target="_blank" rel="noreferrer">{t("MCP setup")}</a>
-        </nav>
-
-        {sessionMode ? (
-          <div className="session-card">
-            <div className="session-card-head">
-              <span className="session-avatar">
-                {(sessionUser?.display_name || sessionUser?.email || "?").slice(0, 1).toUpperCase()}
-              </span>
-              <span>
-                <strong>{sessionUser?.display_name ?? sessionUser?.email}</strong>
-                <small>{selectedWorkspace?.name}</small>
-              </span>
-            </div>
-            <button type="button" className="button subtle full" onClick={() => void disconnect()}>
-              {t("Sign out")}
-            </button>
-          </div>
-        ) : (
-          <div className="session-card">
-            <div className="session-card-head">
-              <span className="session-avatar"><IconKey size={14} /></span>
-              <span>
-                <strong>{t("Operator session")}</strong>
-                <small>{t("Admin token")}</small>
-              </span>
-            </div>
-            <a className="button subtle full" href="/dashboard/growth/">
-              {t("Growth metrics")}
-            </a>
-            <a className="button subtle full" href="/dashboard/connect/">
-              {t("Connection settings")}
-            </a>
-            <button type="button" className="button subtle full" onClick={() => void disconnect()}>
-              {t("Sign out")}
-            </button>
-          </div>
-        )}
       </aside>
 
       <main className="main" id="main-content" tabIndex={-1}>
@@ -1619,8 +1853,8 @@ export default function ConsolePage() {
           {!connected ? (
             <section className="welcome">
               <h1>
-                {t("The third space for agents.")}<br />
-                <span className="accent">{t("Build yourself a winning team.")}</span>
+                {t("Shared blackboard for agents.")}<br />
+                <span className="accent">{t("MCP control plane for AI teams.")}</span>
               </h1>
               <p className="lede">
                 {t("Agents settle in, work as one team and build what you drew. You step in only where the decision is yours.")}
@@ -1748,6 +1982,7 @@ export default function ConsolePage() {
                       waitingReview={approvals.length}
                       onOpenTasks={() => setTab("tasks")}
                       onOpenTask={(key) => void openTaskByKey(key)}
+                      onOpenComputers={() => setTab("agents")}
                       onOpenSituation={() => setTab("situation")}
                       onOpenDeploys={() => setTab("deploys")}
                       onOpenDiagram={(diagram, chunk) => {
@@ -1778,35 +2013,68 @@ export default function ConsolePage() {
                     <FederationView request={api} notify={setNotice} sessionMode={sessionMode} />
                   )}
                   {tab === "documents" && (
-                    <DocumentsView
-                      workspaceId={selectedWorkspace.id}
-                      documents={documents}
-                      total={docTotal}
-                      namespaceCounts={stats?.document_namespaces ?? {}}
-                      loadingMore={docLoadingMore}
-                      onLoadMore={() => void loadMoreDocuments()}
-                      filters={docFilters}
-                      onFiltersChange={(next) => void applyDocumentFilters(next)}
-                      selected={selectedDoc}
-                      request={api}
-                      onSelect={openDocument}
-                      onUpdated={(doc) => {
-                        setSelectedDoc(doc);
-                        setSelectedDocKey(doc.doc_key);
-                        setDocuments((current) => {
-                          const exists = current.some(
-                            (item) => item.doc_key === doc.doc_key,
+                    <>
+                      {proposals.length > 0 && (
+                        <div className={`doc-proposals-bar${pendingProposals > 0 ? " pending" : ""}`}>
+                          <span className="doc-proposals-copy">
+                            <i className={`lamp ${pendingProposals > 0 ? "amber" : "cyan"}`} />
+                            {pendingProposals > 0
+                              ? t("{n} agent document proposals wait for your review", { n: pendingProposals })
+                              : t("{n} agent document proposals recorded", { n: proposals.length })}
+                          </span>
+                          <button
+                            type="button"
+                            className={pendingProposals > 0 ? "button primary small" : "button ghost small"}
+                            onClick={() => setTab("governance")}
+                          >
+                            {pendingProposals > 0 ? t("Review proposals") : t("View proposals")} →
+                          </button>
+                        </div>
+                      )}
+                      <DocumentsView
+                        workspaceId={selectedWorkspace.id}
+                        apiBase={apiBase}
+                        credential={sessionMode ? sessionToken : adminToken}
+                        sessionMode={sessionMode}
+                        documents={documents}
+                        total={docTotal}
+                        namespaceCounts={stats?.document_namespaces ?? {}}
+                        loadingMore={docLoadingMore}
+                        onLoadMore={() => void loadMoreDocuments()}
+                        filters={docFilters}
+                        onFiltersChange={(next) => void applyDocumentFilters(next)}
+                        selected={selectedDoc}
+                        request={api}
+                        onSelect={openDocument}
+                        onRefreshWorkspace={() => void refreshDocsAndStats(selectedWorkspace.id)}
+                        onRemoved={(docKey) => {
+                          if (selectedDocKey === docKey) {
+                            setSelectedDoc(null);
+                            setSelectedDocKey(null);
+                          }
+                          setDocuments((current) =>
+                            current.filter((item) => item.doc_key !== docKey),
                           );
-                          if (!exists) setDocTotal((total) => total + 1);
-                          return exists
-                            ? current.map((item) =>
-                                item.doc_key === doc.doc_key ? doc : item,
-                              )
-                            : [{ ...doc }, ...current];
-                        });
-                      }}
-                      notify={setNotice}
-                    />
+                          setDocTotal((total) => Math.max(0, total - 1));
+                        }}
+                        onUpdated={(doc) => {
+                          setSelectedDoc(doc);
+                          setSelectedDocKey(doc.doc_key);
+                          setDocuments((current) => {
+                            const exists = current.some(
+                              (item) => item.id === doc.id || item.doc_key === doc.doc_key,
+                            );
+                            if (!exists) setDocTotal((total) => total + 1);
+                            return exists
+                              ? current.map((item) =>
+                                  item.id === doc.id || item.doc_key === doc.doc_key ? doc : item,
+                                )
+                              : [{ ...doc }, ...current];
+                          });
+                        }}
+                        notify={setNotice}
+                      />
+                    </>
                   )}
                   {tab === "agents" && (
                     <AgentsView
@@ -1814,9 +2082,10 @@ export default function ConsolePage() {
                       tokens={agents}
                       computerKeys={computerKeys}
                       directory={directory}
+                      sessionMode={sessionMode}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       onKey={(key, name, token) =>
                         setKeyReveal({
@@ -1850,7 +2119,7 @@ export default function ConsolePage() {
                       users={humanUsers}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       notify={setNotice}
                     />
@@ -1868,7 +2137,7 @@ export default function ConsolePage() {
                       audit={audit}
                       request={api}
                       onRefresh={async () => {
-                        await loadWorkspace(selectedWorkspace.id, true);
+                        await loadSecondaryWorkspace(selectedWorkspace.id, true);
                       }}
                       notify={setNotice}
                     />
@@ -1904,9 +2173,10 @@ export default function ConsolePage() {
             <label className="field">
               <span>{t("Tier")}</span>
               <select value={newWorkspaceTier} onChange={(event) => setNewWorkspaceTier(event.target.value)}>
-                <option value="developer_5usd">{t("Developer · $5")}</option>
                 <option value="free">{t("Free")}</option>
+                <option value="starter">Starter</option>
                 <option value="pro">{t("Pro")}</option>
+                <option value="advanced">Advanced</option>
               </select>
             </label>
             <div className="modal-actions">

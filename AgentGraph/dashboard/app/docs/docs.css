@@ -1,8 +1,31 @@
-/* Public documentation site: same tokens as the console, reading layout. */
+/* Public documentation site: Mixpanel-inspired light editorial palette. */
 
-html,
-body {
-  background: var(--ds-surface-page);
+body:has(.docs-shell),
+html:has(.docs-shell) {
+  color-scheme: light;
+  background: #fafafa;
+}
+
+.docs-shell {
+  color-scheme: light;
+  --ds-surface-page: #fafafa;
+  --ds-surface-subtle: #ffffff;
+  --ds-surface-elevated: #ffffff;
+  --ds-surface-hover: #f4f3ff;
+  --ds-border-subtle: #eaeaea;
+  --ds-border-strong: #d4d7df;
+  --ds-text-primary: #1f2023;
+  --ds-text-secondary: rgba(0, 0, 0, 0.68);
+  --ds-text-muted: #797979;
+  --ds-accent: #7856ff;
+  --ds-accent-soft: #f4f3ff;
+  min-height: 100vh;
+  background:
+    radial-gradient(55% 300px at 18% 0%, rgba(120, 86, 255, 0.10), transparent 72%),
+    radial-gradient(45% 280px at 86% 0%, rgba(255, 117, 87, 0.10), transparent 72%),
+    var(--ds-surface-page);
+  color: var(--ds-text-primary);
+  font-family: var(--ds-font-body);
 }
 
 /* The public docs use full-page navigation so the URLs stay at /docs/*.
@@ -17,23 +40,19 @@ body {
   animation-duration: 160ms;
 }
 
-.docs-shell {
-  min-height: 100vh;
-  background: var(--ds-surface-page);
-  color: var(--ds-text-primary);
-  font-family: var(--ds-font-body);
-}
-
 .docs-header {
   position: sticky;
   top: 0;
   z-index: 20;
   display: flex;
   align-items: center;
+  height: 64px;
   gap: var(--ds-space-4);
-  padding: var(--ds-space-3) var(--ds-space-6);
+  padding: 0 var(--ds-space-6);
   border-bottom: 1px solid var(--ds-border-subtle);
-  background: var(--ds-surface-subtle);
+  background: rgba(250, 250, 250, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .docs-brand {
@@ -339,6 +358,36 @@ body {
   .docs-article h1 {
     font-size: 26px;
   }
+}
+
+.docs-footer {
+  max-width: 78ch;
+  margin: var(--ds-space-12) auto 0;
+  padding-top: var(--ds-space-6);
+  border-top: 1px solid var(--ds-border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ds-space-3) var(--ds-space-6);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-text-muted);
+}
+
+.docs-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-4);
+}
+
+.docs-footer-links a {
+  color: var(--ds-text-secondary);
+  text-decoration: none;
+}
+
+.docs-footer-links a:hover {
+  color: var(--ds-text-primary);
+  text-decoration: underline;
 }
 
 @media (max-width: 860px) {

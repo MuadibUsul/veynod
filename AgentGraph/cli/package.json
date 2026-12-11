@@ -1,6 +1,6 @@
 {
   "name": "veynod",
-  "version": "0.9.0",
+  "version": "0.10.1",
   "description": "Official CLI & MCP bridge for Veynod — a shared blackboard and MCP control plane for multi-agent teams.",
   "type": "module",
   "bin": {
@@ -43,7 +43,7 @@
   "homepage": "https://veynod.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/veynod/veynod.git"
+    "url": "git+https://github.com/MuadibUsul/veynod.git"
   },
   "bugs": {
     "url": "https://github.com/veynod/veynod/issues"

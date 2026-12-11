@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -18,6 +19,9 @@ from app.models import AgentToken, UsageLedger, WorkspaceBudget
 from app.tenant import set_session_tenant
 
 settings = get_settings()
+_RATE_LIMIT_META_TTL_S = 15.0
+_RATE_LIMIT_META_CACHE: dict[tuple[str, str], tuple[float, int]] = {}
+_RATE_LIMIT_WINDOWS_MEM: dict[str, tuple[int, int]] = {}
 
 
 def default_budget(workspace_id: uuid.UUID) -> WorkspaceBudget:
@@ -57,6 +61,9 @@ async def set_budget(
     row.max_concurrent_leases = max_concurrent_leases
     row.updated_at = datetime.now(timezone.utc)
     await session.commit()
+    ws_prefix = str(workspace_id)
+    for k in [k for k in _RATE_LIMIT_META_CACHE if k[0] == ws_prefix]:
+        _RATE_LIMIT_META_CACHE.pop(k, None)
     return row
 
 
@@ -80,6 +87,37 @@ async def enforce_rate_limit(session: AsyncSession, principal: Principal) -> Non
         f"{principal.workspace.id}:"
         + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
     )
+    if settings.environment != "test":
+        window_s = max(settings.rate_limit_window_seconds, 1)
+        meta_key = (str(principal.workspace.id), str(principal.token_id or ""))
+        now_m = time.monotonic()
+        meta_hit = _RATE_LIMIT_META_CACHE.get(meta_key)
+        if meta_hit and (now_m - meta_hit[0]) < _RATE_LIMIT_META_TTL_S:
+            limit = meta_hit[1]
+        else:
+            limit = settings.rate_limit_default_per_minute
+            async with async_session_factory() as counter_session:
+                set_session_tenant(
+                    counter_session, principal.workspace.id, principal.tenant_scope
+                )
+                budget = await get_budget(counter_session, principal.workspace.id)
+                limit = budget.max_requests_per_minute
+                if principal.token_id is not None and principal.user_id is None:
+                    token = await counter_session.get(AgentToken, principal.token_id)
+                    if token is not None and token.per_minute_limit:
+                        limit = min(limit, token.per_minute_limit)
+            if len(_RATE_LIMIT_META_CACHE) > 2048:
+                _RATE_LIMIT_META_CACHE.clear()
+            _RATE_LIMIT_META_CACHE[meta_key] = (now_m, limit)
+        win_epoch = int(time.time()) // window_s
+        prev = _RATE_LIMIT_WINDOWS_MEM.get(bucket)
+        new_count = (prev[1] + 1) if (prev and prev[0] == win_epoch) else 1
+        if len(_RATE_LIMIT_WINDOWS_MEM) > 8192:
+            _RATE_LIMIT_WINDOWS_MEM.clear()
+        _RATE_LIMIT_WINDOWS_MEM[bucket] = (win_epoch, new_count)
+        if new_count > limit:
+            raise RateLimited(settings.rate_limit_window_seconds)
+        return
     limit = settings.rate_limit_default_per_minute
     async with async_session_factory() as counter_session:
         set_session_tenant(

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import secrets
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -149,6 +151,68 @@ def extract_admin_token(request: Request) -> str | None:
     return header.strip() if header and header.strip() else None
 
 
+async def _resolve_agent_token(
+    session: AsyncSession, key_hash: str, now: datetime
+) -> Principal | None:
+    token = (
+        await session.execute(select(AgentToken).where(AgentToken.api_key_hash == key_hash))
+    ).scalar_one_or_none()
+    if token is None:
+        # Within the grace window after a rotation the previous secret still works.
+        token = (await session.execute(select(AgentToken).where(
+            AgentToken.previous_key_hash == key_hash,
+            AgentToken.previous_key_valid_until > now))).scalar_one_or_none()
+    if token is None:
+        return None
+    if token.revoked_at is not None:
+        raise _revoked(token, token.revoked_ancestor or token.canonical_id)
+    if not token.is_active:
+        return None
+    workspace = await session.get(Workspace, token.workspace_id)
+    if workspace is None:
+        return None
+    return await _agent_principal(session, workspace, token, now)
+
+
+async def _resolve_human_session(
+    session: AsyncSession, key_hash: str, now: datetime
+) -> Principal | None:
+    human = (
+        await session.execute(
+            select(HumanSession, HumanUser)
+            .join(HumanUser, HumanUser.id == HumanSession.user_id)
+            .where(
+                HumanSession.token_hash == key_hash,
+                HumanSession.revoked_at.is_(None),
+                HumanSession.expires_at > now,
+                HumanUser.is_active.is_(True),
+            )
+        )
+    ).one_or_none()
+    if human is None:
+        return None
+    human_session, user = human
+    workspace = await session.get(Workspace, human_session.workspace_id)
+    if workspace is None:
+        return None
+    from app.services.members import ACCOUNT_ROLE, workspace_access
+
+    access = await workspace_access(session, user, workspace.id)
+    if access is None:
+        return None
+    return Principal(
+        workspace=workspace,
+        role=RoleScope.VIEWER if access["role"] == "guest" else RoleScope.COMMANDER,
+        agent_signature=user.email,
+        auth_kind=AuthKind.HUMAN,
+        allowed_namespaces=["*"],
+        token_id=human_session.id,
+        user_id=user.id,
+        human_role=ACCOUNT_ROLE[access["role"]],
+        inherited_access=bool(access.get("inherited")),
+    )
+
+
 async def _resolve_principal(
     session: AsyncSession,
     raw_key: str,
@@ -156,6 +220,25 @@ async def _resolve_principal(
     agent_hint: str | None = None,
 ) -> Principal | None:
     key_hash = hash_api_key(raw_key)
+    now = datetime.now(timezone.utc)
+
+    # Fast path for human sessions (agh_...): skip 4 wasted workspace/agent lookups
+    # on every console API call.
+    checked_human = False
+    if settings.human_key_prefix and raw_key.startswith(settings.human_key_prefix):
+        checked_human = True
+        human_principal = await _resolve_human_session(session, key_hash, now)
+        if human_principal is not None:
+            return human_principal
+
+    # Fast path for agent tokens (agt_...): avoid two wasted workspace lookups on
+    # every MCP / REST call while preserving fallback for custom test keys.
+    checked_agent_token = False
+    if settings.agent_key_prefix and raw_key.startswith(settings.agent_key_prefix):
+        checked_agent_token = True
+        agent_principal = await _resolve_agent_token(session, key_hash, now)
+        if agent_principal is not None:
+            return agent_principal
 
     workspace = (
         await session.execute(select(Workspace).where(Workspace.api_key_hash == key_hash))
@@ -191,61 +274,14 @@ async def _resolve_principal(
             token_depth=0,
         )
 
-    token = (
-        await session.execute(select(AgentToken).where(AgentToken.api_key_hash == key_hash))
-    ).scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if token is None:
-        # Within the grace window after a rotation the previous secret still works.
-        token = (await session.execute(select(AgentToken).where(
-            AgentToken.previous_key_hash == key_hash,
-            AgentToken.previous_key_valid_until > now))).scalar_one_or_none()
-    if token is not None:
-        if token.revoked_at is not None:
-            raise _revoked(token, token.revoked_ancestor or token.canonical_id)
-        if not token.is_active:
-            return None
-        workspace = await session.get(Workspace, token.workspace_id)
-        if workspace is None:
-            return None
-        return await _agent_principal(session, workspace, token, now)
+    if not checked_agent_token:
+        agent_principal = await _resolve_agent_token(session, key_hash, now)
+        if agent_principal is not None:
+            return agent_principal
 
-    human = (
-        await session.execute(
-            select(HumanSession, HumanUser)
-            .join(HumanUser, HumanUser.id == HumanSession.user_id)
-            .where(
-                HumanSession.token_hash == key_hash,
-                HumanSession.revoked_at.is_(None),
-                HumanSession.expires_at > now,
-                HumanUser.is_active.is_(True),
-            )
-        )
-    ).one_or_none()
-    if human is None:
-        return None
-    human_session, user = human
-    workspace = await session.get(Workspace, human_session.workspace_id)
-    if workspace is None:
-        return None
-    # AG-ID-10: the membership (direct, or owner/admin inherited from an
-    # ancestor) decides what a person is in this workspace's node.
-    from app.services.members import ACCOUNT_ROLE, workspace_access
-
-    access = await workspace_access(session, user, workspace.id)
-    if access is None:
-        return None
-    return Principal(
-        workspace=workspace,
-        role=RoleScope.VIEWER if access["role"] == "guest" else RoleScope.COMMANDER,
-        agent_signature=user.email,
-        auth_kind=AuthKind.HUMAN,
-        allowed_namespaces=["*"],
-        token_id=human_session.id,
-        user_id=user.id,
-        human_role=ACCOUNT_ROLE[access["role"]],
-        inherited_access=bool(access.get("inherited")),
-    )
+    if not checked_human:
+        return await _resolve_human_session(session, key_hash, now)
+    return None
 
 
 def _revoked(token: AgentToken, ancestor: str) -> ApiError:
@@ -336,12 +372,46 @@ async def _agent_principal(
     )
 
 
+_PRINCIPAL_CACHE_TTL_S = 5.0
+_PRINCIPAL_CACHE: dict[tuple[str, str], tuple[float, Principal]] = {}
+
+
+def invalidate_principal_cache() -> None:
+    _PRINCIPAL_CACHE.clear()
+
+
+def _detach_principal(principal: Principal) -> Principal:
+    ws_cols = {
+        col.name: getattr(principal.workspace, col.name)
+        for col in Workspace.__table__.columns
+    }
+    cloned = copy.copy(principal)
+    cloned.workspace = Workspace(**ws_cols)
+    if principal.tenant is not None:
+        ten_cols = {
+            col.name: getattr(principal.tenant, col.name)
+            for col in Tenant.__table__.columns
+        }
+        cloned.tenant = Tenant(**ten_cols)
+    return cloned
+
+
 async def resolve_principal(
     session: AsyncSession,
     raw_key: str,
     *,
     agent_hint: str | None = None,
 ) -> Principal | None:
+    cache_key: tuple[str, str] | None = None
+    if settings.environment != "test":
+        cache_key = (hash_api_key(raw_key), (agent_hint or "").strip()[:128])
+        hit = _PRINCIPAL_CACHE.get(cache_key)
+        if hit and (time.monotonic() - hit[0]) < _PRINCIPAL_CACHE_TTL_S:
+            cached = hit[1]
+            if cached.expires_at is None or cached.expires_at > datetime.now(timezone.utc):
+                return _detach_principal(cached)
+            _PRINCIPAL_CACHE.pop(cache_key, None)
+
     principal = await _resolve_principal(session, raw_key, agent_hint=agent_hint)
     if principal is None:
         return None
@@ -350,6 +420,10 @@ async def resolve_principal(
         # A purged tenant's credentials behave like unknown keys.
         return None
     principal.tenant = tenant
+    if cache_key is not None:
+        if len(_PRINCIPAL_CACHE) > 2048:
+            _PRINCIPAL_CACHE.clear()
+        _PRINCIPAL_CACHE[cache_key] = (time.monotonic(), _detach_principal(principal))
     return principal
 
 

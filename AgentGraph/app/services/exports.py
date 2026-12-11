@@ -31,12 +31,14 @@ export taken at the same moment.
 from __future__ import annotations
 
 import asyncio
+import gc
 import gzip
 import hashlib
 import io
 import json
 import logging
 import secrets
+import time
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -188,6 +190,8 @@ EPHEMERAL = frozenset({
     "diagram_chunk_projections",
     # Per-tenant runtime limits are the operator's ceiling, like budget limits.
     "tenant_runtime_limits",
+    # Paddle Billing mirror (v3.109): merchant-of-record subscription state and webhook dedupe.
+    "paddle_customers", "paddle_subscriptions", "paddle_webhook_events",
     # Deploy gate v2 (v3.82): targets name this deployment's computers and hold
     # a release-token hash; releases and runs record what ran on its servers.
     # A moved workspace sets its deploys up again; it never inherits them.
@@ -649,17 +653,17 @@ async def _table_rows(
         where = "t.tenant_id = ANY(:tenants)"
         params["tenants"] = tenants
     elif table == "workspaces":
-        where = "CAST(t.id AS text) = ANY(:workspaces)"
+        where = "t.id = ANY(CAST(:workspaces AS uuid[]))"
         params["workspaces"] = workspaces
     else:
-        where = "CAST(t.workspace_id AS text) = ANY(:workspaces)"
+        where = "t.workspace_id = ANY(CAST(:workspaces AS uuid[]))"
         params["workspaces"] = workspaces
         if namespace is not None:
             if "namespace" in columns:
                 where += " AND t.namespace = :namespace"
                 params["namespace"] = namespace
             elif table == "document_refs":
-                where += " AND CAST(t.source_document_id AS text) = ANY(:docs)"
+                where += " AND t.source_document_id = ANY(CAST(:docs AS uuid[]))"
                 params["docs"] = document_ids or []
             elif table not in ("workspace_budgets",):
                 return []
@@ -748,7 +752,11 @@ async def _run_export(export_id: str) -> None:
                 text("SELECT row_hashes FROM exports WHERE id = :id"),
                 {"id": row["prev_export_id"]},
             )
-            previous_hashes = json.loads(gzip.decompress(blob)) if blob else {}
+            previous_hashes = (
+                await asyncio.to_thread(lambda b: json.loads(gzip.decompress(b)), blob)
+                if blob
+                else {}
+            )
 
         files: dict[str, bytes] = {}
         jsonl: dict[str, list[str]] = {}
@@ -779,55 +787,93 @@ async def _run_export(export_id: str) -> None:
             if table == "document_versions" and not row["include_history"]:
                 rows = [item for item in rows
                         if (item["document_id"], item["version"]) in current_versions]
-            table_hashes: dict[str, str] = {}
-            previous = previous_hashes.get(table, {})
-            changed = 0
-            for item in rows:
-                key = _pk_of(item, pks[table])
-                digest = _sha(_dumps(item).encode("utf-8"))
-                table_hashes[key] = digest
-                if previous.get(key) == digest:
-                    continue
-                changed += 1
-                if table == "shared_documents":
-                    path = _doc_path(item)
-                    body = _render_document(item)
-                    files[path] = body
-                    meta = {key_: value for key_, value in item.items() if key_ != "content"}
-                    jsonl.setdefault("objects.jsonl", []).append(
-                        _dumps({"table": table, "row": meta, "file": path})
+            def _hash_table_rows(
+                table_name: str,
+                target_name: str,
+                table_rows: list[dict[str, Any]],
+                pk_cols: tuple[str, ...],
+                prev_hashes: dict[str, str],
+            ) -> tuple[
+                dict[str, str],
+                int,
+                dict[str, bytes],
+                dict[str, list[str]],
+                list[dict[str, Any]],
+                list[str],
+            ]:
+                t_hashes: dict[str, str] = {}
+                t_files: dict[str, bytes] = {}
+                t_jsonl: dict[str, list[str]] = {}
+                t_docs: list[dict[str, Any]] = []
+                t_deleted: list[str] = []
+                t_changed = 0
+                for row_idx, item in enumerate(table_rows):
+                    if row_idx and (row_idx % 400 == 0):
+                        # Release the GIL periodically so HTTP/MCP requests stay sub-10ms
+                        # while large timeline/event archives are hashed in the background.
+                        time.sleep(0.002)
+                    key = _pk_of(item, pk_cols)
+                    digest = _sha(_dumps(item).encode("utf-8"))
+                    t_hashes[key] = digest
+                    if prev_hashes.get(key) == digest:
+                        continue
+                    t_changed += 1
+                    if table_name == "shared_documents":
+                        path = _doc_path(item)
+                        body = _render_document(item)
+                        t_files[path] = body
+                        meta = {key_: value for key_, value in item.items() if key_ != "content"}
+                        t_jsonl.setdefault("objects.jsonl", []).append(
+                            _dumps({"table": table_name, "row": meta, "file": path})
+                        )
+                        t_docs.append({
+                            "id": item.get("canonical_id"), "alias": item["doc_key"],
+                            "namespace": item["namespace"], "version": item["version"],
+                            "content_hash": item["content_hash"], "path": path,
+                        })
+                    elif table_name == "document_versions":
+                        content = (item.get("content") or "").encode("utf-8")
+                        digest_blob = _sha(content)
+                        t_files[f"blobs/{digest_blob}"] = content
+                        meta = {key_: value for key_, value in item.items() if key_ != "content"}
+                        meta_line = {"table": table_name, "row": meta, "blob": digest_blob}
+                        t_jsonl.setdefault(target_name, []).append(_dumps(meta_line))
+                    else:
+                        t_jsonl.setdefault(target_name, []).append(
+                            _dumps({"table": table_name, "row": item})
+                        )
+                for key in set(prev_hashes) - set(t_hashes):
+                    t_deleted.append(
+                        _dumps({"table": table_name, "pk": json.loads(key), "columns": pk_cols})
                     )
-                    documents_manifest.append({
-                        "id": item.get("canonical_id"), "alias": item["doc_key"],
-                        "namespace": item["namespace"], "version": item["version"],
-                        "content_hash": item["content_hash"], "path": path,
-                    })
-                elif table == "document_versions":
-                    content = (item.get("content") or "").encode("utf-8")
-                    digest_blob = _sha(content)
-                    files[f"blobs/{digest_blob}"] = content
-                    meta = {key_: value for key_, value in item.items() if key_ != "content"}
-                    meta_line = {"table": table, "row": meta, "blob": digest_blob}
-                    jsonl.setdefault(target, []).append(_dumps(meta_line))
-                else:
-                    jsonl.setdefault(target, []).append(_dumps({"table": table, "row": item}))
-            for key in set(previous) - set(table_hashes):
-                deleted.append(_dumps({"table": table, "pk": json.loads(key),
-                                       "columns": pks[table]}))
+                return t_hashes, t_changed, t_files, t_jsonl, t_docs, t_deleted
+
+            previous = previous_hashes.get(table, {})
+            (
+                table_hashes,
+                changed,
+                table_files,
+                table_jsonl,
+                table_docs,
+                table_deleted,
+            ) = await asyncio.to_thread(
+                _hash_table_rows, table, target, rows, pks[table], previous
+            )
+            files.update(table_files)
+            for jname, jlines in table_jsonl.items():
+                jsonl.setdefault(jname, []).extend(jlines)
+            documents_manifest.extend(table_docs)
+            deleted.extend(table_deleted)
             hashes[table] = table_hashes
             counts[table] = changed if row["prev_export_id"] else len(rows)
             await session.execute(
                 text("UPDATE exports SET progress = :p WHERE id = :id"),
                 {"id": export_id, "p": round((index + 1) / len(EXPORTED) * 0.9, 3)},
             )
-        for name, lines in jsonl.items():
-            files[name] = ("\n".join(lines) + "\n").encode("utf-8")
-        if row["prev_export_id"]:
-            files["deleted.jsonl"] = ("\n".join(deleted) + ("\n" if deleted else "")).encode()
         seq_from_to = (
             await session.execute(
                 text("SELECT MIN(id), MAX(id) FROM workspace_events "
-                     "WHERE CAST(workspace_id AS text) = ANY(:workspaces)"),
+                     "WHERE workspace_id = ANY(CAST(:workspaces AS uuid[]))"),
                 {"workspaces": workspaces},
             )
         ).one()
@@ -845,7 +891,28 @@ async def _run_export(export_id: str) -> None:
                 {"tenants": tenants},
             )
         ).mappings().all()
-        manifest = {
+        def _pack_archive() -> tuple[bytes, bytes, bytes, dict[str, dict[str, Any]]]:
+            for name, lines in jsonl.items():
+                files[name] = ("\n".join(lines) + "\n").encode("utf-8")
+            if row["prev_export_id"]:
+                files["deleted.jsonl"] = (
+                    "\n".join(deleted) + ("\n" if deleted else "")
+                ).encode()
+            file_digests = {
+                name: {"sha256": _sha(content), "bytes": len(content)}
+                for name, content in sorted(files.items())
+            }
+            manifest_doc = {**manifest_base, "files": file_digests}
+            m_bytes = json.dumps(manifest_doc, ensure_ascii=False, indent=2).encode("utf-8")
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("manifest.json", m_bytes)
+                for name, content in sorted(files.items()):
+                    archive.writestr(name, content)
+            compressed_hashes = gzip.compress(_dumps(hashes).encode("utf-8"))
+            return buf.getvalue(), m_bytes, compressed_hashes, file_digests
+
+        manifest_base = {
             "format": FORMAT,
             "export_id": export_id,
             "kind": row["kind"],
@@ -872,16 +939,8 @@ async def _run_export(export_id: str) -> None:
             "counts": counts,
             "deleted": len(deleted),
             "documents": documents_manifest,
-            "files": {name: {"sha256": _sha(data), "bytes": len(data)}
-                      for name, data in sorted(files.items())},
         }
-        manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("manifest.json", manifest_bytes)
-            for name, data in sorted(files.items()):
-                archive.writestr(name, data)
-        data = buffer.getvalue()
+        data, manifest_bytes, compressed_hashes, _ = await asyncio.to_thread(_pack_archive)
         await session.execute(
             text("INSERT INTO export_archives (export_id, data) VALUES (:id, :data)"),
             {"id": export_id, "data": data},
@@ -897,11 +956,12 @@ async def _run_export(export_id: str) -> None:
              "manifest": _sha(manifest_bytes),
              "counts": json.dumps({**counts, "documents": len(documents_manifest),
                                    "deleted": len(deleted)}),
-             "hashes": gzip.compress(_dumps(hashes).encode("utf-8")),
+             "hashes": compressed_hashes,
              "size": len(data),
              "expires": _now() + timedelta(days=settings.export_retention_days)},
         )
         await session.commit()
+    gc.collect()
 
 
 async def wait_for(export_id: str, timeout: float = 120.0) -> None:

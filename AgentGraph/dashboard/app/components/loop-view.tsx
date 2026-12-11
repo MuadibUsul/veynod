@@ -8,7 +8,6 @@ import { relativeTime } from "../types";
 import { ArchivePanel } from "./archive-panel";
 import { AutomationModeCard } from "./automation";
 import { Pipeline, Roster, Timeline, waited, type Overview } from "./flow-view";
-import { HostsPanel } from "./hosts-panel";
 import { useWorkspaceStream, type StreamEvent } from "./use-workspace-stream";
 
 /*
@@ -154,6 +153,7 @@ export function LoopView({
   waitingReview,
   onOpenTasks,
   onOpenTask,
+  onOpenComputers,
   onOpenSituation,
   onOpenDiagram,
   onOpenDeploys,
@@ -167,6 +167,7 @@ export function LoopView({
   waitingReview: number;
   onOpenTasks: () => void;
   onOpenTask: (key: string) => void;
+  onOpenComputers: () => void;
   onOpenSituation: () => void;
   onOpenDiagram: (key: string, chunk?: string) => void;
   /** Deploys live under Settings > Deploys. */
@@ -181,41 +182,30 @@ export function LoopView({
   const [editingMode, setEditingMode] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [howSupervise, setHowSupervise] = useState(false);
-  const [hostsKey, setHostsKey] = useState(0);
+  const [showAllNeeds, setShowAllNeeds] = useState(false);
 
   const load = useCallback(async () => {
-    try {
-      const result = await request<{ items: Alert[] }>(
-        `/v1/admin/workspaces/${workspaceId}/alerts?state=open`,
-      );
-      setAlerts(result.items.filter((item) => item.severity === "high"));
-    } catch {
-      setAlerts([]);
-    }
-    try {
-      const placements = await request<{ needs_you: Unplaced[] }>(
-        "/v1/runner/placements?open_only=true",
-      );
-      setUnplaced(placements.needs_you);
-      const rounds = await request<{ items: Round[] }>(
-        "/v1/runner/placements?step=supervise&limit=5",
-      );
-      setRound(rounds.items.find((item) => item.status !== "unplaced") ?? null);
-    } catch {
-      setUnplaced([]);
-    }
-    try {
-      setOverview(await request<Overview>("/v1/loop/overview"));
-    } catch {
-      // keep what is shown; the next event reloads
-    }
-    if (sessionMode) {
-      try {
-        setMode((await request<{ mode: string }>("/v1/human/automation")).mode);
-      } catch {
-        setMode(null);
-      }
-    }
+    await Promise.allSettled([
+      request<{ items: Alert[] }>(`/v1/admin/workspaces/${workspaceId}/alerts?state=open`)
+        .then((result) => setAlerts(result.items.filter((item) => item.severity === "high")))
+        .catch(() => setAlerts([])),
+      request<{ needs_you: Unplaced[] }>("/v1/runner/placements?open_only=true")
+        .then((placements) => setUnplaced(placements.needs_you))
+        .catch(() => setUnplaced([])),
+      request<{ items: Round[] }>("/v1/runner/placements?step=supervise&limit=5")
+        .then((rounds) => setRound(rounds.items.find((item) => item.status !== "unplaced") ?? null))
+        .catch(() => {}),
+      request<Overview>("/v1/loop/overview")
+        .then((nextOverview) => setOverview(nextOverview))
+        .catch(() => {}),
+      ...(sessionMode
+        ? [
+            request<{ mode: string }>("/v1/human/automation")
+              .then((res) => setMode(res.mode))
+              .catch(() => setMode(null)),
+          ]
+        : []),
+    ]);
   }, [request, workspaceId, sessionMode]);
 
   useEffect(() => {
@@ -229,7 +219,6 @@ export function LoopView({
     if (!RELOAD_ON.test(kind) && event.table !== "collab_tasks") return;
     window.clearTimeout(refresh.current);
     refresh.current = window.setTimeout(() => {
-      setHostsKey((value) => value + 1);
       void load();
     }, 800);
   }, [load]);
@@ -329,7 +318,7 @@ export function LoopView({
       action: reason === "no_supervisor_host"
         ? { label: t("How"), run: () => setHowSupervise((value) => !value) }
         : NEEDS_A_COMPUTER.has(reason)
-          ? { label: t("Computers"), run: () => document.getElementById("loop-computers")?.scrollIntoView({ behavior: "smooth", block: "center" }) }
+          ? { label: t("Computers"), run: onOpenComputers }
           : keys[0] ? { label: t("Open it"), run: () => onOpenTask(keys[0]) } : undefined,
     });
   }
@@ -342,23 +331,70 @@ export function LoopView({
       action: { label: t("Situation"), run: onOpenSituation },
     });
   }
-  const quotaWaiting = unplaced.filter((item) => item.reason === "hosts_out_of_quota").length;
   const noSupervisor = unplaced.some((item) => item.reason === "no_supervisor_host");
   const today = overview?.today;
+  const visibleNeeds = showAllNeeds ? needs : needs.slice(0, 5);
+  const supervisorTimingTitle = round?.timings
+    ? [
+      `${t("Poke delivered")} ${ms(round.timings.delivered_ms)}`,
+      `${t("Worker ready")} ${ms(round.timings.worker_ready_ms)}`,
+      `${t("Work began")} ${ms(round.timings.execution_started_ms)}`,
+      round.timings.delivery_note,
+    ].filter(Boolean).join(" · ")
+    : undefined;
+  const roundErrorNote = round && (round.stage === "failed" || round.stage === "skipped"
+    || round.stage === "not_delivered" || round.status === "moved")
+    ? (round.report_note ?? round.note ?? round.timings?.delivery_note ?? round.reason)
+    : null;
+  const onlineAgents = overview ? overview.agents.filter((agent) => agent.presence.online).length : 0;
 
   return (
     <div className="loop">
-      <div className="loop-pair loop-trio" role="group" aria-label={t("Loop status")}>
-        <section className="lin-list">
+      <div className="loop-vitals" role="group" aria-label={t("Loop status")}>
+        <div className="loop-vital">
+          <i className={`lamp ${needs.length ? "red" : live ? "green" : ""}`} />
+          <b>{needs.length ? t("{n} need you", { n: needs.length }) : t("All clear")}</b>
+        </div>
+        {mode && (
+          <button type="button" className="loop-vital loop-vital-btn" aria-expanded={editingMode}
+            onClick={() => setEditingMode((value) => !value)}>
+            <span className="loop-vital-k">{t("Automation")}</span>
+            <b>{t(MODE_LABEL[mode] ?? mode)}</b>
+          </button>
+        )}
+        <div className="loop-vital" title={supervisorTimingTitle || roundErrorNote || undefined}>
+          <i className={`lamp ${round ? roundLamp(round) : noSupervisor ? "amber" : ""}`} />
+          <span className="loop-vital-k">{t("Supervisor")}</span>
+          <b>{round ? t(roundLabel(round)) : noSupervisor ? t("No supervisor computer") : t("No round yet")}</b>
+          {round && <small>{relativeTime(round.ended_at ?? round.created_at)}</small>}
+        </div>
+        {today && (
+          <div className="loop-vital loop-vital-spark"
+            title={t("Approved {a} · sent back {r} · done {d}", { a: today.approved, r: today.returned, d: today.done })}>
+            <span className="loop-vital-k">{t("Last 24 h")}</span>
+            <b>{t("Approved {a} · done {d}", { a: today.approved, d: today.done })}</b>
+            <Spark hours={today.hours} />
+          </div>
+        )}
+      </div>
+
+      {editingMode && sessionMode && <AutomationModeCard request={request} notify={notify} />}
+
+      {(needs.length > 0 || howSupervise) && (
+        <section className="lin-list loop-needs-card" aria-label={t("Needs you")}>
           <div className="lin-group">
-            <i className={`lamp ${needs.length ? "red" : "green"}`} />
+            <i className="lamp red" />
             {t("Needs you")}
             <span className="lin-count">{needs.length}</span>
+            {needs.length > 5 && (
+              <span className="flow-aside">
+                <button type="button" className="button ghost small" onClick={() => setShowAllNeeds((v) => !v)}>
+                  {showAllNeeds ? t("Show less") : t("Show all ({n})", { n: needs.length })}
+                </button>
+              </span>
+            )}
           </div>
-          {needs.length === 0 && (
-            <div className="lin-row quiet"><span className="lin-title">{t("Nothing right now")}</span></div>
-          )}
-          {needs.map((need) => (
+          {visibleNeeds.map((need) => (
             <div key={need.key} className="lin-row need-row">
               <i className={`lamp ${need.tone}`} />
               <span className="need-text">
@@ -378,89 +414,33 @@ export function LoopView({
           {howSupervise && (
             <div className="lin-row quiet hosts-empty-row">
               <span className="lin-title">{t("On one computer that should look after the Loop, run:")}</span>
-              <code>npx veynod --supervisor</code>
+              <code>npx veynod@latest --supervisor</code>
             </div>
           )}
         </section>
-
-        <section className="lin-list">
-          <div className="lin-group">
-            <i className="lamp cyan" />
-            {t("How the loop runs")}
-          </div>
-          {mode && (
-            <div className="lin-row">
-              <i className="lamp" />
-              <span className="lin-label">{t("Automation")}</span>
-              <span className="lin-title">{t(MODE_LABEL[mode] ?? mode)}</span>
-              <button type="button" className="button ghost small"
-                aria-expanded={editingMode} onClick={() => setEditingMode((value) => !value)}>
-                {editingMode ? t("Done") : t("Change")}
-              </button>
-            </div>
-          )}
-          <div className="lin-row">
-            <i className={`lamp ${round ? roundLamp(round) : noSupervisor ? "amber" : ""}`} />
-            <span className="lin-label">{t("Supervisor")}</span>
-            <span className="need-text">
-              <b>{round ? t(roundLabel(round)) : t("No round yet")}</b>
-              {round ? <small>{relativeTime(round.ended_at ?? round.created_at)}</small>
-                : noSupervisor ? <small>{t("No supervisor computer")}</small> : null}
-              {round?.timings && (
-                <small title={round.timings.delivery_note ?? undefined}>
-                  {t("Poke delivered")} {ms(round.timings.delivered_ms)}
-                  {" · "}{t("Worker ready")} {ms(round.timings.worker_ready_ms)}
-                  {" · "}{t("Work began")} {ms(round.timings.execution_started_ms)}
-                </small>
-              )}
-              {round && (round.stage === "failed" || round.stage === "skipped"
-                || round.stage === "not_delivered" || round.status === "moved") && (
-                <small>{round.report_note ?? round.note ?? round.timings?.delivery_note ?? round.reason}</small>
-              )}
-            </span>
-          </div>
-          {today && (
-            <div className="lin-row">
-              <i className="lamp" />
-              <span className="lin-label">{t("Last 24 h")}</span>
-              <span className="need-text">
-                <b>{t("Approved {a} · sent back {r} · done {d}", { a: today.approved, r: today.returned, d: today.done })}</b>
-                {today.approved > 0 && today.done === 0 && deploy.length > 0 && (
-                  <small>{t("What was approved waits for a deploy")}</small>
-                )}
-              </span>
-            </div>
-          )}
-          {today && (
-            <div className="lin-row flow-spark-row">
-              <i className="lamp" />
-              <span className="lin-label">{t("Flow")}</span>
-              <span className="need-text">
-                <Spark hours={today.hours} />
-                <small><span className="spark-approved">— {t("approvals")}</span> · <span className="spark-done">— {t("completions")}</span> · {t("per hour")}</small>
-              </span>
-            </div>
-          )}
-        </section>
-
-        <HostsPanel request={request} notify={notify} refreshKey={hostsKey} canManage={sessionMode}
-          waitingForQuota={quotaWaiting} />
-      </div>
-
-      {editingMode && sessionMode && <AutomationModeCard request={request} notify={notify} />}
-
-      {overview ? (
-        <Pipeline overview={overview} live={live} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram}
-          onOpenArchive={() => setArchiveOpen(true)} />
-      ) : (
-        <section className="lin-list" aria-busy="true"><div className="skeleton block" /></section>
       )}
 
-      {overview && (
-        <div className="loop-pair loop-duo">
-          <Roster agents={overview.agents} />
-          <Timeline events={overview.timeline} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram} />
-        </div>
+      {overview ? (
+        <>
+          <Pipeline overview={overview} live={live} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram}
+            onOpenArchive={() => setArchiveOpen(true)} />
+          {(overview.agents.length > 0 || overview.timeline.length > 0) && (
+            <details className="fed-fold">
+              <summary>
+                <span>{t("Live agents & recent activity")}</span>
+                <span className="flow-aside">
+                  {t("{online} of {total} agents online", { online: onlineAgents, total: overview.agents.length })}
+                </span>
+              </summary>
+              <div className="loop-pair loop-duo" style={{ padding: 14 }}>
+                <Roster agents={overview.agents} />
+                <Timeline events={overview.timeline} onOpenTask={onOpenTask} onOpenDiagram={onOpenDiagram} />
+              </div>
+            </details>
+          )}
+        </>
+      ) : (
+        <section className="lin-list" aria-busy="true"><div className="skeleton block" /></section>
       )}
 
       {archiveOpen && (

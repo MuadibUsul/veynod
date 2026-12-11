@@ -14,6 +14,7 @@ import base64
 import binascii
 import json
 import re
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -23,12 +24,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.actors import set_map
 from app.auth import AuthKind, Principal
+from app.config import get_settings
 from app.database import async_session_factory
 from app.errors import ApiError, Forbidden, NotFound
 from app.models import Workspace
 from app.services.common import append_event
 from app.versioning import LATEST_VERSION, at_least
 from app.warnings_context import add_warning
+
+_settings = get_settings()
+_TOUCH_MEM_THROTTLE_S = 30.0
+_TOUCHED_REGISTERED: dict[str, float] = {}
+_ACTOR_MAP_TTL_S = 10.0
+_ACTOR_MAP_CACHE: dict[str, tuple[float, dict[str, str]]] = {}
+
+
+def invalidate_directory_caches(workspace_id: Any = None) -> None:
+    if workspace_id is None:
+        _ACTOR_MAP_CACHE.clear()
+        _TOUCHED_REGISTERED.clear()
+    else:
+        _ACTOR_MAP_CACHE.pop(str(workspace_id), None)
 
 AGENT_ID = re.compile(r"^[a-z][a-z0-9-]{2,39}$")
 STATUSES = ("active", "idle", "offline", "retired")
@@ -799,6 +815,11 @@ async def touch(principal: Principal, *, write: bool) -> None:
     """last_seen_at (throttled), back to active, and the not_registered warning."""
     if principal.auth_kind is not AuthKind.AGENT:
         return
+    token_cid = principal.token_cid
+    if _settings.environment != "test" and token_cid:
+        last_m = _TOUCHED_REGISTERED.get(token_cid)
+        if last_m is not None and (time.monotonic() - last_m) < _TOUCH_MEM_THROTTLE_S:
+            return
     async with async_session_factory() as session:
         row = (
             await session.execute(
@@ -806,12 +827,12 @@ async def touch(principal: Principal, *, write: bool) -> None:
                      "status = CASE WHEN status = 'offline' THEN 'active' ELSE status END "
                      "WHERE :token = ANY(token_ids) AND (last_seen_at IS NULL OR last_seen_at < "
                      ":before OR status = 'offline') RETURNING principal_id"),
-                {"token": principal.token_cid, "before": _now() - SEEN_THROTTLE},
+                {"token": token_cid, "before": _now() - SEEN_THROTTLE},
             )
         ).one_or_none()
         registered = row is not None or await session.scalar(
             text("SELECT 1 FROM agent_directory WHERE :token = ANY(token_ids)"),
-            {"token": principal.token_cid},
+            {"token": token_cid},
         )
         if row is not None:
             # Working through calls counts as being here (transport api).
@@ -819,9 +840,13 @@ async def touch(principal: Principal, *, write: bool) -> None:
                 "INSERT INTO agent_presence (workspace_id, token_id, agent_ref, instance, "
                 "transport) VALUES (:ws, :t, :a, 'api', 'api') ON CONFLICT (token_id, instance) "
                 "DO UPDATE SET seen_at = NOW()"),
-                {"ws": principal.workspace.id, "t": principal.token_cid,
+                {"ws": principal.workspace.id, "t": token_cid,
                  "a": f"agent:{row[0]}"})
         await session.commit()
+    if registered and _settings.environment != "test" and token_cid:
+        if len(_TOUCHED_REGISTERED) > 2048:
+            _TOUCHED_REGISTERED.clear()
+        _TOUCHED_REGISTERED[token_cid] = time.monotonic()
     if write and not registered:
         add_warning("not_registered",
                     "this token has no directory entry; call register_agent so writes show "
@@ -850,6 +875,12 @@ async def load_actor_map(principal: Principal) -> None:
     if not at_least(LATEST_VERSION):
         set_map(None)
         return
+    ws_key = str(principal.workspace.id)
+    if _settings.environment != "test":
+        hit = _ACTOR_MAP_CACHE.get(ws_key)
+        if hit and (time.monotonic() - hit[0]) < _ACTOR_MAP_TTL_S:
+            set_map(hit[1])
+            return
     mapping: dict[str, str] = {}
     async with async_session_factory() as session:
         params = {"ws": principal.workspace.id}
@@ -871,4 +902,6 @@ async def load_actor_map(principal: Principal) -> None:
         ).all():
             for label in [*(signatures or []), *(legacy or [])]:
                 mapping[label] = f"agent:{agent_id}"
+    if _settings.environment != "test":
+        _ACTOR_MAP_CACHE[ws_key] = (time.monotonic(), mapping)
     set_map(mapping)

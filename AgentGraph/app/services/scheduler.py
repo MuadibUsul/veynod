@@ -626,6 +626,8 @@ async def dispatch_offered(workspace_id: Any | None = None, limit: int = 50) -> 
     from app.services import nerve_hub
 
     counts = {"ok": 0, "failed": 0, "skipped": 0}
+    if not nerve_hub.nerve_hub._by_key:
+        return counts
     async with async_session_factory() as session:
         rows = (await session.execute(text(
             "SELECT p.*, t.title AS task_title, k.agent_signature AS holder "
@@ -956,15 +958,15 @@ async def scheduler_loop() -> None:
     import asyncio
 
     while True:
+        placed = 0
         try:
-            await run_all()
+            placed = await run_all()
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - background resilience
             logger.exception("scheduling pass failed")
-        # Finding nothing due is one indexed query: look often, so a due time is
-        # met within a couple of seconds whatever the reaper interval.
-        await asyncio.sleep(min(2.0, settings.lease_reaper_interval_seconds))
+        idle_wait = min(5.0, float(settings.lease_reaper_interval_seconds))
+        await asyncio.sleep(1.5 if placed else idle_wait)
 
 
 async def nerve_dispatch_loop(interval_seconds: float = 1.0) -> None:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useI18n } from "../i18n";
 import type {
@@ -43,6 +43,30 @@ export function isNoise(task: TaskSummary): boolean {
   return /(^|[-_/: ])(probe|playtest|smoke|ux-probe)([-_/: ]|$)/i.test(`${task.task_key} ${task.title}`);
 }
 
+const NEEDS_YOU_STATUSES = ["AWAITING_HUMAN", "ESCALATED_TO_HUMAN", "WAITING_HUMAN"];
+const ACTIVE_STATUSES = ["IN_PROGRESS", "REVIEWING", "HANDOFF"];
+const READY_STATUSES = ["TODO", "READY"];
+const CLOSED_STATUSES = ["DONE", "FAILED", "CANCELLED"];
+const TASKS_PER_PAGE = 9;
+
+function statusUrgencyRank(status: string): number {
+  if (NEEDS_YOU_STATUSES.includes(status)) return 0;
+  if (["REVIEWING", "HANDOFF"].includes(status)) return 1;
+  if (status === "IN_PROGRESS") return 2;
+  if (READY_STATUSES.includes(status)) return 3;
+  return 4;
+}
+
+function statusLampClass(status: string): string {
+  if (NEEDS_YOU_STATUSES.includes(status)) return "red";
+  if (["REVIEWING", "HANDOFF"].includes(status)) return "cyan";
+  if (status === "IN_PROGRESS") return "amber";
+  if (CLOSED_STATUSES.includes(status)) return "green";
+  return "";
+}
+
+type TaskFilterLens = "all" | "needs_you" | "active" | "ready" | "closed";
+
 export function TaskBoard({
   tasks: allTasks,
   directory = [],
@@ -56,6 +80,10 @@ export function TaskBoard({
 }) {
   const { t } = useI18n();
   const [hideNoise, setHideNoise] = useState(true);
+  const [lens, setLens] = useState<TaskFilterLens>("all");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+
   useEffect(() => {
     try {
       setHideNoise(localStorage.getItem(NOISE_KEY) !== "0");
@@ -72,19 +100,133 @@ export function TaskBoard({
       }
       return !value;
     });
+    setPage(1);
   }
   const hidden = allTasks.filter(isNoise).length;
-  const tasks = hideNoise ? allTasks.filter((task) => !isNoise(task)) : allTasks;
+  const tasks = useMemo(
+    () => (hideNoise ? allTasks.filter((task) => !isNoise(task)) : allTasks),
+    [allTasks, hideNoise],
+  );
+  const counts = useMemo(() => {
+    let needsYou = 0;
+    let active = 0;
+    let ready = 0;
+    let closed = 0;
+    for (const task of tasks) {
+      if (NEEDS_YOU_STATUSES.includes(task.status)) needsYou += 1;
+      else if (ACTIVE_STATUSES.includes(task.status)) active += 1;
+      else if (READY_STATUSES.includes(task.status)) ready += 1;
+      else if (CLOSED_STATUSES.includes(task.status)) closed += 1;
+    }
+    return { all: tasks.length, needsYou, active, ready, closed };
+  }, [tasks]);
+
+  const filteredTasks = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = tasks.filter((task) => {
+      if (lens === "needs_you" && !NEEDS_YOU_STATUSES.includes(task.status)) return false;
+      if (lens === "active" && !ACTIVE_STATUSES.includes(task.status)) return false;
+      if (lens === "ready" && !READY_STATUSES.includes(task.status)) return false;
+      if (lens === "closed" && !CLOSED_STATUSES.includes(task.status)) return false;
+      if (!q) return true;
+      return (
+        task.title.toLowerCase().includes(q) ||
+        task.task_key.toLowerCase().includes(q) ||
+        (task.assignee ?? "").toLowerCase().includes(q) ||
+        (task.claimed_by ?? "").toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      const rankDiff = statusUrgencyRank(a.status) - statusUrgencyRank(b.status);
+      if (rankDiff !== 0) return rankDiff;
+      if ((b.priority ?? 0) !== (a.priority ?? 0)) return (b.priority ?? 0) - (a.priority ?? 0);
+      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+    });
+  }, [tasks, lens, query]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / TASKS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pagedTasks = useMemo(
+    () =>
+      filteredTasks.slice(
+        (safePage - 1) * TASKS_PER_PAGE,
+        safePage * TASKS_PER_PAGE,
+      ),
+    [filteredTasks, safePage],
+  );
+
+  const pageNumbers = useMemo(() => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const set = new Set<number>([1, totalPages, safePage, safePage - 1, safePage + 1]);
+    return Array.from(set)
+      .filter((n) => n >= 1 && n <= totalPages)
+      .sort((a, b) => a - b);
+  }, [totalPages, safePage]);
+
   const known = directoryRefs(directory);
   const unregistered = (task: TaskSummary) =>
     Boolean(task.assignee?.startsWith("agent:") && directory.length > 0 && !known.has(task.assignee));
+
   return (
     <div className="tab-stack">
       <div className="board-toolbar">
-        <div>
-          <h2 className="section-title">{t("Tasks")}</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <h2 className="section-title" style={{ margin: 0 }}>{t("Tasks")}</h2>
+          {allTasks.length > 0 && (
+            <div className="segmented small" role="group" aria-label={t("Tasks")}>
+              <button
+                type="button"
+                className={lens === "all" ? "active" : ""}
+                onClick={() => { setLens("all"); setPage(1); }}
+              >
+                {t("All ({count})", { count: counts.all })}
+              </button>
+              <button
+                type="button"
+                className={lens === "needs_you" ? "active" : ""}
+                onClick={() => { setLens("needs_you"); setPage(1); }}
+              >
+                {counts.needsYou > 0 && <i className="lamp red" style={{ marginRight: 5 }} />}
+                {t("Needs you ({count})", { count: counts.needsYou })}
+              </button>
+              <button
+                type="button"
+                className={lens === "active" ? "active" : ""}
+                onClick={() => { setLens("active"); setPage(1); }}
+              >
+                {t("Active ({count})", { count: counts.active })}
+              </button>
+              <button
+                type="button"
+                className={lens === "ready" ? "active" : ""}
+                onClick={() => { setLens("ready"); setPage(1); }}
+              >
+                {t("Ready ({count})", { count: counts.ready })}
+              </button>
+              {(counts.closed > 0 || !hideNoise) && (
+                <button
+                  type="button"
+                  className={lens === "closed" ? "active" : ""}
+                  onClick={() => { setLens("closed"); setPage(1); }}
+                >
+                  {t("Closed ({count})", { count: counts.closed })}
+                </button>
+              )}
+            </div>
+          )}
         </div>
-        <div className="row-actions">
+        <div className="row-actions" style={{ flexWrap: "wrap" }}>
+          {allTasks.length > 0 && (
+            <input
+              className="task-search-input"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder={t("Search tasks…")}
+            />
+          )}
           {hidden > 0 && (
             <button type="button" className="button ghost small" onClick={toggleNoise}
               title={t("Failed or cancelled tasks, and probe / playtest / smoke tasks")}>
@@ -103,7 +245,8 @@ export function TaskBoard({
           </button>
         </div>
       </div>
-      {allTasks.length === 0 && (
+
+      {allTasks.length === 0 ? (
         <Empty
           title={t("No tasks yet")}
           detail={t("Create a task for your agents, or let an ANALYST agent plan one. Agents claim READY tasks under a lease and hand them back for your review.")}
@@ -118,58 +261,138 @@ export function TaskBoard({
             </div>
           }
         />
-      )}
-      <section className="lin-list" aria-label={t("Tasks")}>
-        {GROUPS.map((group) => {
-          const items = tasks.filter((task) => group.statuses.includes(task.status));
-          if (items.length === 0 && !group.always) return null;
-          return (
-            <div key={group.title} role="group" aria-label={t(group.title)}>
-              <div className="lin-group">
-                <i className={`lamp ${group.lamp}`} />
-                {t(group.title)}
-                <span className="lin-count">{items.length}</span>
-              </div>
-              {items.length === 0 && (
-                <div className="lin-row quiet"><span className="lin-title">{t("No tasks")}</span></div>
-              )}
-              {items.map((task) => (
+      ) : filteredTasks.length === 0 ? (
+        <Empty
+          title={t("No matching tasks")}
+          action={
+            <button
+              type="button"
+              className="button ghost small"
+              onClick={() => {
+                setLens("all");
+                setQuery("");
+                setPage(1);
+              }}
+            >
+              {t("Clear filters")}
+            </button>
+          }
+        />
+      ) : (
+        <>
+          <section className="task-card-grid" aria-label={t("Tasks")}>
+            {pagedTasks.map((task) => {
+              const urgent = NEEDS_YOU_STATUSES.includes(task.status);
+              const lamp = statusLampClass(task.status);
+              const ownerLabel = task.claimed_by
+                ? directoryDisplayName(directory, task.claimed_by)
+                : task.assignee
+                  ? directoryDisplayName(directory, task.assignee)
+                  : t("unclaimed");
+              return (
                 <button
                   key={task.id}
                   type="button"
-                  className={`lin-row task-row task-status-${task.status}`}
+                  className={`task-card-v2 task-row task-status-${task.status}${urgent ? " urgent" : ""}`}
                   onClick={() => onOpen(task)}
                 >
-                  <i className={`lamp ${group.lamp}`} />
-                  <span className="lin-key" title={task.task_key}>{task.task_key}</span>
-                  <span className="lin-title" title={task.title}>{task.title}</span>
-                  <span className="lin-pills">
-                    {task.priority > 0 && <span className="priority-chip">P{task.priority}</span>}
-                    <StatusPill status={task.status} />
-                    {task.tainted && <span className="pill rose" title={t("Task input references tainted content")}>{t("Tainted")}</span>}
-                    {unregistered(task) && (
-                      <span className="pill amber" title={t("{who} is not in the agent directory: it may never see this task", { who: directoryDisplayName(directory, task.assignee) })}>
-                        {t("Assignee not registered")}
-                      </span>
-                    )}
-                    {task.ping_pong_count > 0 && (
-                      <span className="pp-chip" title={t("Review ping-pong count")}>
-                        {task.ping_pong_count}/{task.max_retries}
-                      </span>
-                    )}
-                  </span>
-                  <span className="lin-meta">
-                    {task.claimed_by
-                      ? directoryDisplayName(directory, task.claimed_by)
-                      : task.status === "READY" ? t("unclaimed") : ""}
-                  </span>
-                  <span className="lin-meta lin-time">{relativeTime(task.updated_at)}</span>
+                  <div className="task-card-top">
+                    <div className="task-card-badges">
+                      <i className={`lamp ${lamp}`} />
+                      <StatusPill status={task.status} />
+                      {task.priority > 0 && <span className="priority-chip">P{task.priority}</span>}
+                    </div>
+                    <span className="task-card-time">{relativeTime(task.updated_at)}</span>
+                  </div>
+
+                  <div className="task-card-body">
+                    <strong className="task-card-title" title={task.title}>
+                      {task.title}
+                    </strong>
+                    <span className="task-card-key mono" title={task.task_key}>
+                      {task.task_key}
+                    </span>
+                  </div>
+
+                  <div className="task-card-foot">
+                    <div className="task-card-tags">
+                      <span className="task-card-owner">{ownerLabel}</span>
+                      {task.tainted && (
+                        <span className="pill rose" title={t("Task input references tainted content")}>
+                          {t("Tainted")}
+                        </span>
+                      )}
+                      {unregistered(task) && (
+                        <span
+                          className="pill amber"
+                          title={t("{who} is not in the agent directory: it may never see this task", {
+                            who: directoryDisplayName(directory, task.assignee),
+                          })}
+                        >
+                          {t("Assignee not registered")}
+                        </span>
+                      )}
+                      {task.ping_pong_count > 0 && (
+                        <span className="pp-chip" title={t("Review ping-pong count")}>
+                          {task.ping_pong_count}/{task.max_retries}
+                        </span>
+                      )}
+                    </div>
+                    <span className="task-card-open">{t("View →")}</span>
+                  </div>
                 </button>
-              ))}
-            </div>
-          );
-        })}
-      </section>
+              );
+            })}
+          </section>
+
+          {totalPages > 1 && (
+            <nav className="task-pagination-bar" aria-label="Task pages">
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                {t("Page {page} / {pages} · {total} total", {
+                  page: safePage,
+                  pages: totalPages,
+                  total: filteredTasks.length,
+                })}
+              </span>
+              <div className="task-pagination-controls">
+                <button
+                  type="button"
+                  className="button ghost small"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  {t("Previous page")}
+                </button>
+                {pageNumbers.map((num, idx) => {
+                  const prev = pageNumbers[idx - 1];
+                  const gap = prev !== undefined && num - prev > 1;
+                  return (
+                    <span key={num} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      {gap && <span className="muted" style={{ padding: "0 2px" }}>…</span>}
+                      <button
+                        type="button"
+                        className={`button ${num === safePage ? "primary" : "ghost"} small`}
+                        style={{ minWidth: 30, padding: "0 8px" }}
+                        onClick={() => setPage(num)}
+                      >
+                        {num}
+                      </button>
+                    </span>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="button ghost small"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  {t("Next page")}
+                </button>
+              </div>
+            </nav>
+          )}
+        </>
+      )}
     </div>
   );
 }
