@@ -239,8 +239,14 @@ nav{{width:auto}}article{{padding:22px}}}}
 <a href="/dashboard/">{_e("Console" if lang == "en" else "控制台")}</a></span></header>
 <main><nav aria-label="{_e("Documentation" if lang == "en" else "文档导航")}"><ul>{nav}</ul></nav>
 <article id="content"><h1>{_e(title)}</h1><p>{_e(_t(page["summary"], lang))}</p>{body}</article>
-</main><footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
-<span><a href="/{'zh/' if lang == 'zh' else ''}terms/">{'服务条款' if lang == 'zh' else 'Terms'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}privacy/">{'隐私政策' if lang == 'zh' else 'Privacy'}</a> · <a href="/{'zh/' if lang == 'zh' else ''}refunds/">{'退款政策' if lang == 'zh' else 'Refunds'}</a> · <a href="mailto:contact@mosiken.org">contact@mosiken.org</a></span>
+</main>
+<footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
+<span>
+<a href="/{'zh/' if lang == 'zh' else ''}terms/">{'服务条款' if lang == 'zh' else 'Terms'}</a> ·
+<a href="/{'zh/' if lang == 'zh' else ''}privacy/">{'隐私政策' if lang == 'zh' else 'Privacy'}</a> ·
+<a href="/{'zh/' if lang == 'zh' else ''}refunds/">{'退款政策' if lang == 'zh' else 'Refunds'}</a> ·
+<a href="mailto:contact@mosiken.org">contact@mosiken.org</a>
+</span>
 <span>Mosiken LLC · 30 N Gould St Ste R, Sheridan, WY 82801, USA</span>
 </footer></body></html>"""
 
