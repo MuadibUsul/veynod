@@ -240,7 +240,8 @@ nav{{width:auto}}article{{padding:22px}}}}
 <main><nav aria-label="{_e("Documentation" if lang == "en" else "文档导航")}"><ul>{nav}</ul></nav>
 <article id="content"><h1>{_e(title)}</h1><p>{_e(_t(page["summary"], lang))}</p>{body}</article>
 </main>
-<footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
+<footer style="max-width:1120px;margin:0 auto;padding:0 24px 36px;color:#797979;
+font-size:13px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between">
 <span>
 <a href="/{'zh/' if lang == 'zh' else ''}terms/">{'服务条款' if lang == 'zh' else 'Terms'}</a> ·
 <a href="/{'zh/' if lang == 'zh' else ''}privacy/">{'隐私政策' if lang == 'zh' else 'Privacy'}</a> ·
