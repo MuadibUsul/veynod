@@ -36,10 +36,12 @@ do not edit by hand. Every error body is
 | `computer_offline` | 409 | `retry_backoff` | `backoff_then_retry_same_request` | Start veynod on that computer (it must be online), then try again. |
 | `kernel_not_committed` | 409 | `retry_backoff` | `backoff_then_retry_same_request` | The Kernel has not committed this chunk yet; wait for the commit projection. |
 | `internal_error` | 500 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry at most 5 times, then escalate_human. |
+| `billing_portal_failed` | 502 | `retry_backoff` | `backoff_then_retry_same_request` | Billing provider failed; retry later. |
 | `embedding_failed` | 502 | `retry_backoff` | `backoff_then_retry_same_request` | Embedding provider failed; back off. |
 | `kernel_cancel_failed` | 502 | `retry_backoff` | `backoff_then_retry_same_request` | Kernel unreachable; back off and retry, then escalate. |
 | `cli_code_unavailable` | 503 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry. |
 | `database_unavailable` | 503 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry. |
+| `github_unavailable` | 503 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry sign-in. |
 | `google_unavailable` | 503 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry sign-in. |
 | `tenant_context_unavailable` | 503 | `retry_backoff` | `backoff_then_retry_same_request` | Back off and retry. |
 | `federation_conflict` | 409 | `refresh_and_retry` | `refresh_state_then_retry_once` | Re-read the connection; its state changed or the object is stale. |
@@ -81,6 +83,8 @@ do not edit by hand. Every error body is
 | `claim_required` | 409 | `fix_request` | `fix_request_then_resend` | Claim the task before this transition. |
 | `dependency_cycle` | 409 | `fix_request` | `fix_request_then_resend` | Remove the cyclic depends_on link. |
 | `diagram_exists` | 409 | `fix_request` | `fix_request_then_resend` | Use another diagram key or edit the existing one. |
+| `github_email_mismatch` | 409 | `fix_request` | `fix_request_then_resend` | Use the verified email linked to this account. |
+| `github_identity_conflict` | 409 | `fix_request` | `fix_request_then_resend` | Resolve the existing GitHub account link first. |
 | `google_email_mismatch` | 409 | `fix_request` | `fix_request_then_resend` | Use the Google account for this email. |
 | `google_identity_conflict` | 409 | `fix_request` | `fix_request_then_resend` | Unlink the other identity first. |
 | `host_does_not_fit` | 409 | `fix_request` | `fix_request_then_resend` | Pick another computer, or omit host_id to let the scheduler choose. |
@@ -94,6 +98,7 @@ do not edit by hand. Every error body is
 | `log_document_append_only` | 409 | `fix_request` | `append_entries` | Use append_entries instead. |
 | `merge_without_deliverable` | 409 | `fix_request` | `fix_request_then_resend` | Pass artifact (a commit or doc:// link), or merge an accepted submission. |
 | `no_active_generation` | 409 | `fix_request` | `fix_request_then_resend` | Pick an identity that has a token. |
+| `no_billing_customer` | 409 | `fix_request` | `fix_request_then_resend` | Create a billing customer before opening the portal. |
 | `not_a_deploy` | 409 | `fix_request` | `fix_request_then_resend` | Report a deploy only on a deploy placement. |
 | `not_a_log_document` | 409 | `fix_request` | `fix_request_then_resend` | Write with upsert_shared_doc instead. |
 | `parts_incomplete` | 409 | `fix_request` | `fix_request_then_resend` | Upload the missing parts first. |
@@ -136,6 +141,8 @@ do not edit by hand. Every error body is
 | `invalid_filter` | 422 | `fix_request` | `fix_request_then_resend` | Fix the filter per details. |
 | `invalid_filter_operator` | 422 | `fix_request` | `fix_request_then_resend` | Use a supported filter operator. |
 | `invalid_filter_value` | 422 | `fix_request` | `fix_request_then_resend` | Fix the filter value. |
+| `invalid_folder_move` | 422 | `fix_request` | `fix_request_then_resend` | Choose a valid destination folder. |
+| `invalid_fs_path` | 422 | `fix_request` | `fix_request_then_resend` | Use a valid relative filesystem path. |
 | `invalid_handoff_brief` | 422 | `fix_request` | `fix_request_then_resend` | Fix the L1 brief per details. |
 | `invalid_json_patch` | 422 | `fix_request` | `fix_request_then_resend` | Fix the JSON Patch operations. |
 | `invalid_last_event_id` | 422 | `fix_request` | `fix_request_then_resend` | Send a non-negative integer. |
@@ -177,6 +184,10 @@ do not edit by hand. Every error body is
 | `unsupported_part_encoding` | 422 | `fix_request` | `fix_request_then_resend` | Use plain base64 part bodies. |
 | `url_not_allowed` | 422 | `fix_request` | `fix_request_then_resend` | Use an allowed URL per details. |
 | `validation_error` | 422 | `fix_request` | `fix_request_then_resend` | Fix the fields listed in details. |
+| `github_login_not_configured` | 503 | `fix_request` | `fix_request_then_resend` | Configure GitHub OAuth for this deployment. |
+| `portal_not_configured` | 503 | `fix_request` | `fix_request_then_resend` | Configure the billing portal for this deployment. |
+| `github_email_unverified` | 401 | `reauth` | `stop_and_reauthenticate` | Verify an email address with GitHub, then sign in again. |
+| `github_token_invalid` | 401 | `reauth` | `stop_and_reauthenticate` | Restart GitHub sign-in to obtain a valid authorization code. |
 | `google_audience_mismatch` | 401 | `reauth` | `stop_and_reauthenticate` | Sign in with this deployment's client. |
 | `google_identity_mismatch` | 401 | `reauth` | `stop_and_reauthenticate` | Sign in with the linked Google identity. |
 | `google_token_invalid` | 401 | `reauth` | `stop_and_reauthenticate` | Obtain a fresh Google credential. |
@@ -187,6 +198,7 @@ do not edit by hand. Every error body is
 | `token_invalid` | 401 | `reauth` | `stop_and_reauthenticate` | Stop; ask the issuer for a new token. |
 | `token_revoked` | 401 | `reauth` | `stop_and_reauthenticate` | Stop all actions; do not retry. |
 | `unauthorized` | 401 | `reauth` | `stop_and_reauthenticate` | Send a valid bearer key. |
+| `github_identity_mismatch` | 403 | `reauth` | `stop_and_reauthenticate` | Sign in with the GitHub identity linked to this account. |
 | `renewal_requires_parent` | 403 | `reauth` | `stop_and_reauthenticate` | Ask the parent token holder to renew. |
 | `NAMESPACE_FORBIDDEN` | 403 | `abandon` | `abandon_and_release_local_state` | Stay within the token's namespaces. |
 | `acceptance_locked` | 403 | `abandon` | `abandon_and_release_local_state` | Acceptance is locked after the first claim; ask the task's creator or a person. |

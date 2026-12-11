@@ -133,7 +133,7 @@ async def test_crawlers_get_the_page_and_the_brand_is_in_its_text(client):
         assert "Veynod" in h1, path
         assert ".sr-only {" in html_text
         assert f'"@id": "{SITE}/#organization"' in html_text
-        assert "https://github.com/MuadibUsul/veynod" in html_text
+        assert "https://github.com/veynod/veynod" in html_text
 
 
 async def test_the_demo_is_indexable_and_in_sitemap(client):
