@@ -187,6 +187,11 @@ async def test_restore_drill_passes_and_is_recorded(backup_client, admin_headers
     assert body["mismatches"] == []
     drills = (await client.get("/v1/admin/restore-drills", headers=admin_headers)).json()
     assert drills["items"][0]["drill_id"] == body["drill_id"]
+    # /healthz caches backup timestamps briefly for liveness probes; force the
+    # read after this write so the assertion checks the recorded drill.
+    from app import main
+
+    main._healthz_stamps_cache = (0.0, {})
     health = (await client.get("/healthz")).json()
     assert health["last_restore_drill_at"] is not None
 

@@ -74,12 +74,17 @@ async def test_a_socket_is_presence_and_answers_ping(api_base_url, client) -> No
 async def test_a_wrong_agent_header_is_refused(api_base_url, client) -> None:
     ws = await _workspace(client, "full")
     host = await _host(client, ws, f"nerve-{uuid.uuid4().hex[:4]}")
-    with pytest.raises(websockets.exceptions.InvalidStatus):
-        await websockets.connect(
-            _ws_url(api_base_url),
-            additional_headers={"Authorization": f"Bearer {host['key']}",
-                                "X-Agent-Id": "someone-else"},
-        )
+    socket = await websockets.connect(
+        _ws_url(api_base_url),
+        additional_headers={"Authorization": f"Bearer {host['key']}",
+                            "X-Agent-Id": "someone-else"},
+    )
+    try:
+        with pytest.raises(websockets.exceptions.ConnectionClosedError) as refused:
+            await socket.recv()
+        assert refused.value.rcvd.code == 4401
+    finally:
+        await socket.close()
 
 
 async def test_dispatch_needs_two_receipts_and_grants_the_lease(api_base_url, client) -> None:
