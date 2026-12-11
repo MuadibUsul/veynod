@@ -82,7 +82,7 @@ async def test_a_wrong_agent_header_is_refused(api_base_url, client) -> None:
     try:
         with pytest.raises(websockets.exceptions.ConnectionClosedError) as refused:
             await socket.recv()
-        assert refused.value.rcvd.code == 4401
+        assert refused.value.rcvd.code == 4001
     finally:
         await socket.close()
 
