@@ -23,7 +23,7 @@ async def test_public_demo_is_read_only_and_indexable(client):
     assert '<meta name="robots" content="index, follow">' in page.text
     assert "public read-only demo" in page.text
     assert "Open the console" in page.text
-    assert "github.com/MuadibUsul/veynod/templates" in page.text
+    assert "github.com/veynod/veynod/tree/main/templates" in page.text
     assert "<form" not in page.text.lower() and "YOUR_VEYNOD_TOKEN" not in page.text
 
     assert page.headers.get("x-robots-tag") is None

@@ -770,4 +770,5 @@ NOT_MACHINES: dict[str, str] = {
     "federation_arena_matches.mode": "sit-and-go or cash, fixed when the match is made",
     "federation_arena_queue.mode": "sit-and-go or cash, fixed when the player queues",
     "federation_rr_vouchers.legal_basis_status": "always demo_only (a CHECK): a label",
+    "paddle_subscriptions.subscription_status": "mirrors the provider's subscription status",
 }

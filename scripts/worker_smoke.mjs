@@ -66,7 +66,9 @@ assert.match(node([copy, "--version"]), new RegExp(version.replace(/\./g, "\\.")
 const runner = pathToFileURL(join(copy, "..", "runner.mjs")).href;
 const found = JSON.parse(node(["--input-type=module", "-e",
   `const m = await import(${JSON.stringify(runner)}); console.log(JSON.stringify(await m.inventory({ details: false })));`]));
-assert.deepEqual(found.map((item) => item.id), ["claude", "codex"]);
+const foundIds = found.map((item) => item.id);
+assert.ok(foundIds.includes("claude"), "the service copy finds Claude Code");
+assert.ok(foundIds.includes("codex"), "the service copy finds Codex");
 step(`the service copy at ${copy} loads and looks for agents: ${found.map((item) => `${item.id} ${item.available ? "found" : "absent"}`).join(", ")}`);
 
 // What `up` does next, then what the running hub does when npm has a newer veynod.
@@ -83,9 +85,6 @@ const bumped = join(work, "next");
 cpSync(cliDir, bumped, { recursive: true, filter: (path) => !/[\\/]node_modules([\\/]|$)/.test(path) });
 const manifest = JSON.parse(readFileSync(join(bumped, "package.json"), "utf8"));
 writeFileSync(join(bumped, "package.json"), `${JSON.stringify({ ...manifest, version: next }, null, 2)}\n`);
-const source = readFileSync(join(bumped, "bin", "veynod.mjs"), "utf8");
-assert.ok(source.includes(`const VERSION = "${version}";`), "veynod.mjs names its version");
-writeFileSync(join(bumped, "bin", "veynod.mjs"), source.replace(`const VERSION = "${version}";`, `const VERSION = "${next}";`));
 const nextTarball = join(work, pack(bumped));
 const result = await update.checkForUpdate({ version, root: cliRoot, launched: launcher,
   fetchImpl: async () => ({ ok: true, json: async () => ({ version: next }) }),

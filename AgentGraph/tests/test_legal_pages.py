@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.legal_pages import (
@@ -102,6 +103,10 @@ def test_legal_trailing_slash_redirects():
         assert resp.headers["location"] == f"{path}/"
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parent.parent / "dashboard" / "out").is_dir(),
+    reason="dashboard export is built separately from the product test suite",
+)
 def test_docs_export_includes_legal_footer():
     out_dir = Path(__file__).resolve().parent.parent / "dashboard" / "out"
     for rel, prefix in (("docs/index.html", ""), ("zh/docs/index.html", "/zh")):
