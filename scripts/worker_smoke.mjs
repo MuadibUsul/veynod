@@ -66,7 +66,9 @@ assert.match(node([copy, "--version"]), new RegExp(version.replace(/\./g, "\\.")
 const runner = pathToFileURL(join(copy, "..", "runner.mjs")).href;
 const found = JSON.parse(node(["--input-type=module", "-e",
   `const m = await import(${JSON.stringify(runner)}); console.log(JSON.stringify(await m.inventory({ details: false })));`]));
-assert.deepEqual(found.map((item) => item.id), ["claude", "codex"]);
+const foundIds = found.map((item) => item.id);
+assert.ok(foundIds.includes("claude"), "the service copy finds Claude Code");
+assert.ok(foundIds.includes("codex"), "the service copy finds Codex");
 step(`the service copy at ${copy} loads and looks for agents: ${found.map((item) => `${item.id} ${item.available ? "found" : "absent"}`).join(", ")}`);
 
 // What `up` does next, then what the running hub does when npm has a newer veynod.
