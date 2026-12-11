@@ -123,6 +123,8 @@ REGISTRY: dict[str, ErrorSpec] = {
     ),
     "tenant_context_unavailable": _spec(503, RETRY_BACKOFF, "Back off and retry."),
     "google_unavailable": _spec(503, RETRY_BACKOFF, "Back off and retry sign-in."),
+    "github_unavailable": _spec(503, RETRY_BACKOFF, "Back off and retry sign-in."),
+    "billing_portal_failed": _spec(502, RETRY_BACKOFF, "Billing provider failed; retry later."),
     # --- refresh_and_retry
     "version_conflict": _spec(
         409, REFRESH_AND_RETRY, "Merge against details.current_version, then rewrite."
@@ -256,6 +258,32 @@ REGISTRY: dict[str, ErrorSpec] = {
     "ttl_exceeds_parent": _spec(422, FIX_REQUEST, "Lower the TTL per details."),
     "unknown_principal": _spec(422, FIX_REQUEST, "Fix the principal reference per details."),
     "namespace_protected": _spec(422, FIX_REQUEST, "default and reserved namespaces stay."),
+    "invalid_folder_move": _spec(422, FIX_REQUEST, "Choose a valid destination folder."),
+    "invalid_fs_path": _spec(422, FIX_REQUEST, "Use a valid relative filesystem path."),
+    "no_billing_customer": _spec(
+        409, FIX_REQUEST, "Create a billing customer before opening the portal."
+    ),
+    "portal_not_configured": _spec(
+        503, FIX_REQUEST, "Configure the billing portal for this deployment."
+    ),
+    "github_email_mismatch": _spec(
+        409, FIX_REQUEST, "Use the verified email linked to this account."
+    ),
+    "github_email_unverified": _spec(
+        401, REAUTH, "Verify an email address with GitHub, then sign in again."
+    ),
+    "github_identity_conflict": _spec(
+        409, FIX_REQUEST, "Resolve the existing GitHub account link first."
+    ),
+    "github_identity_mismatch": _spec(
+        403, REAUTH, "Sign in with the GitHub identity linked to this account."
+    ),
+    "github_login_not_configured": _spec(
+        503, FIX_REQUEST, "Configure GitHub OAuth for this deployment."
+    ),
+    "github_token_invalid": _spec(
+        401, REAUTH, "Restart GitHub sign-in to obtain a valid authorization code."
+    ),
     "assignee_cannot_reach_namespace": _spec(
         422, FIX_REQUEST, "Use a namespace the assignee reads, or widen its token."),
     "url_not_allowed": _spec(422, FIX_REQUEST, "Use an allowed URL per details."),

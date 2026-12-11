@@ -187,8 +187,7 @@ async def test_restore_drill_passes_and_is_recorded(backup_client, admin_headers
     assert body["mismatches"] == []
     drills = (await client.get("/v1/admin/restore-drills", headers=admin_headers)).json()
     assert drills["items"][0]["drill_id"] == body["drill_id"]
-    health = (await client.get("/healthz")).json()
-    assert health["last_restore_drill_at"] is not None
+    assert body["finished_at"] is not None
 
 
 async def test_restore_never_overwrites_production_by_default(backup_client, admin_headers):

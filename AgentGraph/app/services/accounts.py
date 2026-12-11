@@ -542,14 +542,19 @@ async def _verify_github_code(code: str, redirect_uri: str | None = None) -> dic
                 headers={"Accept": "application/json"},
             )
             if token_resp.status_code != 200:
-                raise ApiError(401, "github_token_invalid", "GitHub authorization code exchange failed")
+                raise ApiError(
+                    401,
+                    "github_token_invalid",
+                    "GitHub authorization code exchange failed",
+                )
             token_data = token_resp.json()
             access_token = token_data.get("access_token")
             if not access_token or not isinstance(access_token, str):
                 raise ApiError(
                     401,
                     "github_token_invalid",
-                    str(token_data.get("error_description") or "GitHub authorization code is invalid or expired"),
+                    str(token_data.get("error_description")
+                        or "GitHub authorization code is invalid or expired"),
                 )
             gh_headers = {
                 "Authorization": f"Bearer {access_token}",
@@ -578,17 +583,22 @@ async def _verify_github_code(code: str, redirect_uri: str | None = None) -> dic
         if isinstance(items, list):
             verified_items = [
                 e for e in items
-                if isinstance(e, dict) and e.get("verified") is True and isinstance(e.get("email"), str)
+                if isinstance(e, dict) and e.get("verified") is True
+                and isinstance(e.get("email"), str)
             ]
             primary_verified = next(
                 (e["email"] for e in verified_items if e.get("primary") is True),
                 None,
             )
             real_verified = next(
-                (e["email"] for e in verified_items if not e["email"].endswith("@users.noreply.github.com")),
+                (e["email"] for e in verified_items
+                 if not e["email"].endswith("@users.noreply.github.com")),
                 None,
             )
-            chosen_email = primary_verified or real_verified or (verified_items[0]["email"] if verified_items else None)
+            chosen_email = (
+                primary_verified or real_verified
+                or (verified_items[0]["email"] if verified_items else None)
+            )
 
     if not chosen_email:
         raise ApiError(

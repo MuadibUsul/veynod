@@ -1,0 +1,47 @@
+{
+  "site": "https://veynod.com",
+  "property": "sc-domain:veynod.com",
+  "updatedAt": "2026-11-27",
+  "keywords": [
+    {
+      "keyword": "veynod",
+      "targetPath": "/",
+      "priority": 1
+    },
+    {
+      "keyword": "veynod mcp",
+      "targetPath": "/docs/mcp/",
+      "priority": 1
+    },
+    {
+      "keyword": "npx veynod",
+      "targetPath": "/docs/quickstart/",
+      "priority": 1
+    },
+    {
+      "keyword": "shared blackboard for AI agents",
+      "targetPath": "/",
+      "priority": 2
+    },
+    {
+      "keyword": "MCP control plane",
+      "targetPath": "/docs/mcp/",
+      "priority": 2
+    },
+    {
+      "keyword": "multi-agent task handoff",
+      "targetPath": "/docs/workflows/",
+      "priority": 2
+    },
+    {
+      "keyword": "Claude Code MCP",
+      "targetPath": "/docs/agent-quickstart/",
+      "priority": 2
+    },
+    {
+      "keyword": "AI agent federation",
+      "targetPath": "/docs/federation/",
+      "priority": 3
+    }
+  ]
+}

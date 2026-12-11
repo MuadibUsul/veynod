@@ -232,13 +232,15 @@ async def test_rls_app_role_can_transition_guarded_runner_hosts(client) -> None:
             "SELECT set_config('app.workspace_id', $1, true), "
             "set_config('app.tenant_scope', $2, true)", ws_id, tenant_id)
         await conn.execute(
-            "UPDATE collab_tasks SET status = 'IN_PROGRESS' WHERE task_key = $1", task_key)
+            "UPDATE collab_tasks SET status = 'IN_PROGRESS', claimed_by = 'test-agent', "
+            "lease_expires_at = NOW() + INTERVAL '1 minute', lease_epoch = 1 "
+            "WHERE task_key = $1", task_key)
         assert await conn.fetchval(
             "SELECT status::text FROM collab_tasks WHERE task_key = $1",
             task_key) == "IN_PROGRESS"
         with pytest.raises(asyncpg.RaiseError) as refused:
             await conn.execute(
-                "UPDATE collab_tasks SET status = 'APPROVED' WHERE task_key = $1", task_key)
+                "UPDATE collab_tasks SET status = 'TODO' WHERE task_key = $1", task_key)
         assert "ERR_ILLEGAL_TRANSITION" in str(refused.value)
         await tx.rollback()
     finally:

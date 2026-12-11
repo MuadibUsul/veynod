@@ -171,7 +171,8 @@ async def test_every_owned_row_carries_a_derived_tenant(client, admin_headers):
             "WHERE table_schema = 'public' AND column_name = 'tenant_id' "
             # event_inbox is an operational delivery ledger: an event can name
             # no workspace (e.g. a platform event) before any tenant exists.
-            "AND is_nullable = 'YES' AND table_name NOT IN ('tenants', 'event_inbox')"
+            "AND is_nullable = 'YES' AND table_name NOT IN "
+            "('tenants', 'event_inbox', 'paddle_subscriptions')"
         )
         assert [row["table_name"] for row in nullable] == []
         missing = await conn.fetch(

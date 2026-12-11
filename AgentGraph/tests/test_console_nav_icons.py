@@ -14,12 +14,11 @@ DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard" / "app"
 PAGE = (DASHBOARD / "page.tsx").read_text(encoding="utf-8")
 UI = (DASHBOARD / "components" / "ui.tsx").read_text(encoding="utf-8")
 
-# The sidebar as it was before this change, apart from Federation's drawing.
+# Current sidebar order and icons.
 NAV = [
-    ("diagram", "Diagram", "IconGraph"),
     ("loop", "Loop", "IconPulse"),
-    ("federation", "Federation", "IconFederation"),
     ("documents", "Documents", "IconDocuments"),
+    ("federation", "Federation", "IconFederation"),
     ("more", "Settings", "IconLayers"),
 ]
 
